@@ -7,7 +7,7 @@
  * - No localStorage reads/writes here; that layer is being deprecated
  *
  * Usage:
- *   import { feeQueries, walletQueries, ... } from '@/lib/db'
+ *   import { feeQueries } from '@/lib/db'
  *   const { data } = useQuery(feeQueries.list())
  *
  * NOTE: The `db` constant below is an `any`-cast of the Supabase client.
@@ -144,34 +144,6 @@ export const institutionQueries = {
 };
 
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// WALLET
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-export const walletQueries = {
-  /** Get the current user's wallet */
-  mine: () => ({
-    queryKey: ['wallet', 'mine'],
-    queryFn: async () => {
-      const { data, error } = await db
-        .from('wallets')
-        .select('*')
-        .single();
-      if (error) throw error;
-      return data;
-    },
-  }),
-};
-
-export const walletMutations = {
-  /** Ensure wallet exists after onboarding (safe to call multiple times) */
-  ensureWallet: async (institutionId: string) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase.rpc as any)('ensure_student_wallet', {
-      p_institution_id: institutionId,
-    });
-    if (error) throw error;
-  },
-};
-
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // FEES
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -622,7 +594,7 @@ export const studentDirectoryQueries = {
     enabled: !!params.institutionId,
   }),
 
-  /** Manually enrol a new student (admin creates profile + wallet) */
+  /** Manually enrol a new student (admin creates profile) */
   enrol: async (params: {
     institutionId: string;
     fullName: string;

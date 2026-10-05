@@ -29,7 +29,7 @@ export const successHandler = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await handleIPNValidation(data).catch(() => null);
     return {
-      redirectTo: `/dashboard?payment=success&tran_id=${data["tran_id"] ?? ""}&purpose=${data["value_c"] ?? "wallet_topup"}`,
+      redirectTo: `/dashboard?payment=success&tran_id=${data["tran_id"] ?? ""}&purpose=${data["value_c"] ?? "fee_payment"}`,
     };
   });
 

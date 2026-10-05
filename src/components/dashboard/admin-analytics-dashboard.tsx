@@ -42,14 +42,6 @@ interface FeeSummary {
   collection_rate_pct: number;
 }
 
-interface WalletStats {
-  total_wallets: number;
-  total_balance: number;
-  avg_balance: number;
-  active_wallets: number;
-  total_ever_deposited: number;
-  total_ever_spent: number;
-}
 
 interface SigStats {
   total_verifications: number;
@@ -123,7 +115,6 @@ function StatCard({
 export function AdminAnalyticsDashboard() {
   const [dailyTx, setDailyTx] = useState<DailyTx[]>([]);
   const [feeSummary, setFeeSummary] = useState<FeeSummary[]>([]);
-  const [walletStats, setWalletStats] = useState<WalletStats | null>(null);
   const [sigStats, setSigStats] = useState<SigStats | null>(null);
   const [auditLog, setAuditLog] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -134,17 +125,15 @@ export function AdminAnalyticsDashboard() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const db = supabase as any;
 
-    const [txRes, feeRes, walRes, sigRes, auditRes] = await Promise.all([
+    const [txRes, feeRes, sigRes, auditRes] = await Promise.all([
       db.from("analytics_daily_transactions").select("*").limit(14),
       db.from("analytics_fee_summary").select("*").limit(10),
-      db.from("analytics_wallet_stats").select("*").single(),
       db.from("analytics_signature_stats").select("*").single(),
       db.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(15),
     ]);
 
     if (txRes.data)    setDailyTx([...(txRes.data as DailyTx[])].reverse());
     if (feeRes.data)   setFeeSummary(feeRes.data as FeeSummary[]);
-    if (walRes.data)   setWalletStats(walRes.data as WalletStats);
     if (sigRes.data)   setSigStats(sigRes.data as SigStats);
     if (auditRes.data) setAuditLog(auditRes.data as AuditEntry[]);
 
@@ -225,9 +214,6 @@ export function AdminAnalyticsDashboard() {
 
       {/* Stat Cards Row */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px", marginBottom: "20px" }}>
-        <StatCard icon={Wallet}       label="Total Wallet Balance"   value={tk(walletStats?.total_balance)}       sub={`${walletStats?.active_wallets ?? 0} active wallets`} trend="up" />
-        <StatCard icon={TrendingUp}   label="Ever Deposited"         value={tk(walletStats?.total_ever_deposited)} color={GREEN} />
-        <StatCard icon={Users}        label="Total Wallets"          value={String(walletStats?.total_wallets ?? 0)} sub={`Avg ${tk(walletStats?.avg_balance)}`} />
         <StatCard icon={ShieldCheck}  label="AI Verifications"       value={String(sigStats?.total_verifications ?? 0)} sub={`${sigStats?.avg_similarity_score ?? 0}% avg match`} color="#7C3AED" />
       </div>
 

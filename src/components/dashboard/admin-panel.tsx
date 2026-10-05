@@ -44,7 +44,7 @@ export function AdminPanel({
   // Selected Student Detail Dossier & Admin Edit Modal (Phase 12)
   const [selectedStudentDossier, setSelectedStudentDossier] = useState<StudentRecord | null>(null);
   const [isEditingAdminFields, setIsEditingAdminFields] = useState(false);
-  const [activeDossierTab, setActiveDossierTab] = useState<"identity" | "academic" | "fees" | "transactions" | "wallet" | "partial" | "notifications" | "activity">("identity");
+  const [activeDossierTab, setActiveDossierTab] = useState<"identity" | "academic" | "fees" | "transactions" | "partial" | "notifications" | "activity">("identity");
 
   // Admin Edit Form State
   const [editStatus, setEditStatus] = useState<StudentRecord["status"]>("Active");
@@ -86,7 +86,7 @@ export function AdminPanel({
   const [reviewApp, setReviewApp] = useState<PartialApplication | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
 
-        // Phase 16 — Partial Payment Admin Review Queue State
+  // Phase 16 — Partial Payment Admin Review Queue State
   const [appFilterTab, setAppFilterTab] = useState<"all" | "pending" | "under_review" | "forwarded" | "approved" | "rejected" | "changes">("all");
 
   // Phase 15 — Student Excel/CSV Import & AI Processor State
@@ -249,7 +249,7 @@ export function AdminPanel({
   };
 
   // Phase 13 — Academic Structure Management State
-  
+
   // Phase 17 — Financial Intelligence & Admin Contact Operations State
   const [riskFilter, setRiskFilter] = useState<"all" | "overdue" | "ignored_reminders" | "failed_payment" | "repeated_delay">("all");
   const [contactModalStudent, setContactModalStudent] = useState<StudentRecord | null>(null);
@@ -317,7 +317,7 @@ export function AdminPanel({
     setContactModalStudent(null);
   };
 
-  
+
   // Phase 18 — Admin Audit Trail Filter & Detail Modal State
   const [auditUserSearch, setAuditUserSearch] = useState("");
   const [auditRoleFilter, setAuditRoleFilter] = useState<"all" | "Admin" | "Head" | "Student" | "System">("all");
@@ -402,7 +402,7 @@ export function AdminPanel({
       return alert("No students found matching the selected source department, class, and semester criteria.");
     }
 
-    if (!confirm(`Are you sure you want to promote ${matchingCount} students from [${promoSourceDept} ${promoSourceClassYear} (${promoSourceSemester})] to [${promoTargetClassYear} (${promoTargetSemester})]?\n\nRule: Student identity, digital wallet, fee records, and transaction histories will be preserved.`)) {
+    if (!confirm(`Are you sure you want to promote ${matchingCount} students from [${promoSourceDept} ${promoSourceClassYear} (${promoSourceSemester})] to [${promoTargetClassYear} (${promoTargetSemester})]?\n\nRule: Student identity, fee records, and transaction histories will be preserved.`)) {
       return;
     }
 
@@ -524,7 +524,7 @@ export function AdminPanel({
     alert(`Escalation ticket #${ticketId} marked as Resolved!`);
   };
 
-    // Open Dossier & set up edit form defaults
+  // Open Dossier & set up edit form defaults
   const handleOpenDossier = (student: StudentRecord, editMode = false) => {
     setSelectedStudentDossier(student);
     setIsEditingAdminFields(editMode);
@@ -648,219 +648,219 @@ export function AdminPanel({
   };
 
   const renderEscalationsTab = () => {
-        const escalationsList = store.escalations || [];
-        const openCount = escalationsList.filter(e => e.status === "open").length;
-        const progressCount = escalationsList.filter(e => e.status === "in_progress").length;
-        const resolvedCount = escalationsList.filter(e => e.status === "resolved").length;
+    const escalationsList = store.escalations || [];
+    const openCount = escalationsList.filter(e => e.status === "open").length;
+    const progressCount = escalationsList.filter(e => e.status === "in_progress").length;
+    const resolvedCount = escalationsList.filter(e => e.status === "resolved").length;
 
-        const filteredTickets = escalationsList.filter(t => {
-          if (escalationFilter === "open" && t.status !== "open") return false;
-          if (escalationFilter === "in_progress" && t.status !== "in_progress") return false;
-          if (escalationFilter === "resolved" && t.status !== "resolved") return false;
+    const filteredTickets = escalationsList.filter(t => {
+      if (escalationFilter === "open" && t.status !== "open") return false;
+      if (escalationFilter === "in_progress" && t.status !== "in_progress") return false;
+      if (escalationFilter === "resolved" && t.status !== "resolved") return false;
 
-          if (escalationSearch.trim()) {
-            const q = escalationSearch.toLowerCase().trim();
-            const matchId = t.id.toLowerCase().includes(q);
-            const matchName = t.studentName.toLowerCase().includes(q);
-            const matchIdNum = t.studentId.toLowerCase().includes(q);
-            const matchSubject = t.subject.toLowerCase().includes(q);
-            if (!matchId && !matchName && !matchIdNum && !matchSubject) return false;
-          }
-          return true;
-        });
+      if (escalationSearch.trim()) {
+        const q = escalationSearch.toLowerCase().trim();
+        const matchId = t.id.toLowerCase().includes(q);
+        const matchName = t.studentName.toLowerCase().includes(q);
+        const matchIdNum = t.studentId.toLowerCase().includes(q);
+        const matchSubject = t.subject.toLowerCase().includes(q);
+        if (!matchId && !matchName && !matchIdNum && !matchSubject) return false;
+      }
+      return true;
+    });
 
-        return (
-          <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-            
-            {/* PAGE HEADER */}
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
-              <div>
-                <h1 style={{ margin: 0, fontSize: "1.6rem", fontWeight: 800, color: "#241A14" }}>
-                  Human Support Escalation Queue
-                </h1>
-                <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "#66564A" }}>
-                  Review and reply to student support inquiries escalated from the Neo AI Financial Assistant.
-                </p>
-              </div>
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
 
-              <div style={{ display: "flex", gap: "10px" }}>
-                <span style={{ fontSize: "0.78rem", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.4)", padding: "6px 14px", borderRadius: "999px", fontWeight: 700, color: "#241A14", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                  <ShieldCheck size={14} style={{ color: "#047857" }} /> Institutional Support Desk
-                </span>
-              </div>
-            </div>
+        {/* PAGE HEADER */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
+          <div>
+            <h1 style={{ margin: 0, fontSize: "1.6rem", fontWeight: 800, color: "#241A14" }}>
+              Human Support Escalation Queue
+            </h1>
+            <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "#66564A" }}>
+              Review and reply to student support inquiries escalated from the Neo AI Financial Assistant.
+            </p>
+          </div>
 
-            {/* METRIC SUMMARY CARDS */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
-              <div style={{ background: "#FFFFFF", border: openCount > 0 ? "2px solid var(--theme-color-900)" : "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "14px", padding: "20px" }}>
-                <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "var(--theme-color-900)", textTransform: "uppercase" }}>Open Pending Escalations</span>
-                <h2 style={{ margin: "4px 0 0", fontSize: "2rem", fontWeight: 800, color: "#241A14" }}>{openCount} Ticket{openCount !== 1 ? "s" : ""}</h2>
-              </div>
+          <div style={{ display: "flex", gap: "10px" }}>
+            <span style={{ fontSize: "0.78rem", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.4)", padding: "6px 14px", borderRadius: "999px", fontWeight: 700, color: "#241A14", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <ShieldCheck size={14} style={{ color: "#047857" }} /> Institutional Support Desk
+            </span>
+          </div>
+        </div>
 
-              <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "14px", padding: "20px" }}>
-                <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "#8C7A6A", textTransform: "uppercase" }}>In Progress (Under Review)</span>
-                <h2 style={{ margin: "4px 0 0", fontSize: "2rem", fontWeight: 800, color: "#9A6600" }}>{progressCount} Ticket{progressCount !== 1 ? "s" : ""}</h2>
-              </div>
+        {/* METRIC SUMMARY CARDS */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
+          <div style={{ background: "#FFFFFF", border: openCount > 0 ? "2px solid var(--theme-color-900)" : "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "14px", padding: "20px" }}>
+            <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "var(--theme-color-900)", textTransform: "uppercase" }}>Open Pending Escalations</span>
+            <h2 style={{ margin: "4px 0 0", fontSize: "2rem", fontWeight: 800, color: "#241A14" }}>{openCount} Ticket{openCount !== 1 ? "s" : ""}</h2>
+          </div>
 
-              <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "14px", padding: "20px" }}>
-                <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "#8C7A6A", textTransform: "uppercase" }}>Resolved Support Tickets</span>
-                <h2 style={{ margin: "4px 0 0", fontSize: "2rem", fontWeight: 800, color: "#047857" }}>{resolvedCount} Ticket{resolvedCount !== 1 ? "s" : ""}</h2>
-              </div>
-            </div>
+          <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "14px", padding: "20px" }}>
+            <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "#8C7A6A", textTransform: "uppercase" }}>In Progress (Under Review)</span>
+            <h2 style={{ margin: "4px 0 0", fontSize: "2rem", fontWeight: 800, color: "#9A6600" }}>{progressCount} Ticket{progressCount !== 1 ? "s" : ""}</h2>
+          </div>
 
-            {/* FILTER TABS & SEARCH BAR */}
-            <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "16px", padding: "18px 20px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px" }}>
-                
-                {/* Filter Tabs */}
-                <div style={{ display: "flex", gap: "8px" }}>
-                  {[
-                    { id: "all", label: "All Support Tickets", count: escalationsList.length },
-                    { id: "open", label: "Open", count: openCount },
-                    { id: "in_progress", label: "In Progress", count: progressCount },
-                    { id: "resolved", label: "Resolved", count: resolvedCount },
-                  ].map((tab) => {
-                    const isActive = escalationFilter === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setEscalationFilter(tab.id as any)}
-                        style={{
-                          background: isActive ? "var(--theme-color-900)" : "var(--theme-color-50)",
-                          color: isActive ? "#FFFFFF" : "#241A14",
-                          border: isActive ? "1px solid var(--theme-color-900)" : "1px solid rgba(196, 154, 108, 0.3)",
-                          padding: "6px 14px",
-                          borderRadius: "999px",
-                          fontSize: "0.82rem",
-                          fontWeight: 700,
-                          cursor: "pointer",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                        }}
-                      >
-                        {tab.label}
-                        <span style={{ background: isActive ? "rgba(255,255,255,0.25)" : "rgba(36,26,20,0.08)", padding: "2px 6px", borderRadius: "999px", fontSize: "0.74rem" }}>
-                          {tab.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+          <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "14px", padding: "20px" }}>
+            <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "#8C7A6A", textTransform: "uppercase" }}>Resolved Support Tickets</span>
+            <h2 style={{ margin: "4px 0 0", fontSize: "2rem", fontWeight: 800, color: "#047857" }}>{resolvedCount} Ticket{resolvedCount !== 1 ? "s" : ""}</h2>
+          </div>
+        </div>
 
-                {/* Search Bar */}
-                <div style={{ position: "relative", minWidth: "260px", flex: "1 1 260px", maxWidth: "360px" }}>
-                  <Search size={15} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "#8C7A6A" }} />
-                  <input
-                    type="text"
-                    placeholder="Search by student name, ID, or subject..."
-                    value={escalationSearch}
-                    onChange={(e) => setEscalationSearch(e.target.value)}
+        {/* FILTER TABS & SEARCH BAR */}
+        <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "16px", padding: "18px 20px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px" }}>
+
+            {/* Filter Tabs */}
+            <div style={{ display: "flex", gap: "8px" }}>
+              {[
+                { id: "all", label: "All Support Tickets", count: escalationsList.length },
+                { id: "open", label: "Open", count: openCount },
+                { id: "in_progress", label: "In Progress", count: progressCount },
+                { id: "resolved", label: "Resolved", count: resolvedCount },
+              ].map((tab) => {
+                const isActive = escalationFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setEscalationFilter(tab.id as any)}
                     style={{
-                      width: "100%",
-                      padding: "8px 12px 8px 34px",
-                      background: "var(--theme-color-50)",
-                      border: "1px solid rgba(196, 154, 108, 0.35)",
-                      borderRadius: "10px",
-                      color: "#241A14",
-                      fontSize: "0.84rem",
-                      outline: "none",
+                      background: isActive ? "var(--theme-color-900)" : "var(--theme-color-50)",
+                      color: isActive ? "#FFFFFF" : "#241A14",
+                      border: isActive ? "1px solid var(--theme-color-900)" : "1px solid rgba(196, 154, 108, 0.3)",
+                      padding: "6px 14px",
+                      borderRadius: "999px",
+                      fontSize: "0.82rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
                     }}
-                  />
-                  {escalationSearch && (
-                    <button type="button" onClick={() => setEscalationSearch("")} style={{ position: "absolute", right: "10px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "#8C7A6A", cursor: "pointer" }}>
-                      <X size={14} />
-                    </button>
-                  )}
-                </div>
-
-              </div>
+                  >
+                    {tab.label}
+                    <span style={{ background: isActive ? "rgba(255,255,255,0.25)" : "rgba(36,26,20,0.08)", padding: "2px 6px", borderRadius: "999px", fontSize: "0.74rem" }}>
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
-            {/* TICKETS TABLE LISTING */}
-            <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "16px", overflow: "hidden" }}>
-              {filteredTickets.length === 0 ? (
-                <div style={{ padding: "48px 20px", textAlign: "center", color: "#66564A" }}>
-                  <MessageSquare size={42} style={{ color: "#8C7A6A", marginBottom: "12px" }} />
-                  <h4 style={{ margin: "0 0 6px", color: "#241A14", fontSize: "1.1rem" }}>No support escalations found</h4>
-                  <p style={{ margin: 0, fontSize: "0.86rem" }}>No student tickets match the selected filter or search terms.</p>
-                </div>
-              ) : (
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
-                    <thead>
-                      <tr style={{ background: "var(--theme-color-50)", textAlign: "left", color: "#66564A", borderBottom: "1px solid rgba(196, 154, 108, 0.3)" }}>
-                        <th style={{ padding: "14px 18px", fontWeight: 700 }}>Ticket ID</th>
-                        <th style={{ padding: "14px 18px", fontWeight: 700 }}>Student Dossier</th>
-                        <th style={{ padding: "14px 18px", fontWeight: 700 }}>Institution & Dept</th>
-                        <th style={{ padding: "14px 18px", fontWeight: 700 }}>Subject</th>
-                        <th style={{ padding: "14px 18px", fontWeight: 700 }}>Logged At</th>
-                        <th style={{ padding: "14px 18px", fontWeight: 700 }}>Status</th>
-                        <th style={{ padding: "14px 18px", fontWeight: 700, textAlign: "right" }}>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredTickets.map((ticket) => (
-                        <tr key={ticket.id} style={{ borderBottom: "1px solid rgba(196, 154, 108, 0.2)" }}>
-                          <td style={{ padding: "14px 18px", fontWeight: 800, color: "var(--theme-color-900)" }}>
-                            #{ticket.id}
-                          </td>
-                          <td style={{ padding: "14px 18px" }}>
-                            <strong style={{ color: "#241A14", display: "block" }}>{ticket.studentName}</strong>
-                            <span style={{ fontSize: "0.78rem", color: "#8C7A6A" }}>ID: {ticket.studentId}</span>
-                          </td>
-                          <td style={{ padding: "14px 18px", color: "#66564A" }}>
-                            <div>{ticket.institution}</div>
-                            <span style={{ fontSize: "0.76rem", color: "#8C7A6A" }}>{ticket.department}</span>
-                          </td>
-                          <td style={{ padding: "14px 18px", fontWeight: 600, color: "#241A14" }}>
-                            {ticket.subject}
-                            <span style={{ fontSize: "0.75rem", color: "#8C7A6A", display: "block", marginTop: "2px" }}>
-                              {ticket.messages.length} message(s) in thread
-                            </span>
-                          </td>
-                          <td style={{ padding: "14px 18px", color: "#66564A", fontSize: "0.82rem" }}>
-                            {ticket.createdAt}
-                          </td>
-                          <td style={{ padding: "14px 18px" }}>
-                            <StatusBadge
-                              status={ticket.status === "resolved" ? "approved" : ticket.status === "in_progress" ? "pending" : "due"}
-                              customLabel={ticket.status === "open" ? "Open Ticket" : ticket.status === "in_progress" ? "In Progress" : "Resolved"}
-                            />
-                          </td>
-                          <td style={{ padding: "14px 18px", textAlign: "right" }}>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedEscalation(ticket)}
-                              style={{
-                                background: "var(--theme-color-900)",
-                                color: "#FFFFFF",
-                                border: "none",
-                                padding: "6px 14px",
-                                borderRadius: "8px",
-                                fontSize: "0.8rem",
-                                fontWeight: 700,
-                                cursor: "pointer",
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "6px",
-                              }}
-                            >
-                              <MessageSquare size={14} /> Respond & View Thread 💬
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+            {/* Search Bar */}
+            <div style={{ position: "relative", minWidth: "260px", flex: "1 1 260px", maxWidth: "360px" }}>
+              <Search size={15} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "#8C7A6A" }} />
+              <input
+                type="text"
+                placeholder="Search by student name, ID, or subject..."
+                value={escalationSearch}
+                onChange={(e) => setEscalationSearch(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "8px 12px 8px 34px",
+                  background: "var(--theme-color-50)",
+                  border: "1px solid rgba(196, 154, 108, 0.35)",
+                  borderRadius: "10px",
+                  color: "#241A14",
+                  fontSize: "0.84rem",
+                  outline: "none",
+                }}
+              />
+              {escalationSearch && (
+                <button type="button" onClick={() => setEscalationSearch("")} style={{ position: "absolute", right: "10px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "#8C7A6A", cursor: "pointer" }}>
+                  <X size={14} />
+                </button>
               )}
             </div>
 
           </div>
-        );
-      };
+        </div>
+
+        {/* TICKETS TABLE LISTING */}
+        <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "16px", overflow: "hidden" }}>
+          {filteredTickets.length === 0 ? (
+            <div style={{ padding: "48px 20px", textAlign: "center", color: "#66564A" }}>
+              <MessageSquare size={42} style={{ color: "#8C7A6A", marginBottom: "12px" }} />
+              <h4 style={{ margin: "0 0 6px", color: "#241A14", fontSize: "1.1rem" }}>No support escalations found</h4>
+              <p style={{ margin: 0, fontSize: "0.86rem" }}>No student tickets match the selected filter or search terms.</p>
+            </div>
+          ) : (
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
+                <thead>
+                  <tr style={{ background: "var(--theme-color-50)", textAlign: "left", color: "#66564A", borderBottom: "1px solid rgba(196, 154, 108, 0.3)" }}>
+                    <th style={{ padding: "14px 18px", fontWeight: 700 }}>Ticket ID</th>
+                    <th style={{ padding: "14px 18px", fontWeight: 700 }}>Student Dossier</th>
+                    <th style={{ padding: "14px 18px", fontWeight: 700 }}>Institution & Dept</th>
+                    <th style={{ padding: "14px 18px", fontWeight: 700 }}>Subject</th>
+                    <th style={{ padding: "14px 18px", fontWeight: 700 }}>Logged At</th>
+                    <th style={{ padding: "14px 18px", fontWeight: 700 }}>Status</th>
+                    <th style={{ padding: "14px 18px", fontWeight: 700, textAlign: "right" }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredTickets.map((ticket) => (
+                    <tr key={ticket.id} style={{ borderBottom: "1px solid rgba(196, 154, 108, 0.2)" }}>
+                      <td style={{ padding: "14px 18px", fontWeight: 800, color: "var(--theme-color-900)" }}>
+                        #{ticket.id}
+                      </td>
+                      <td style={{ padding: "14px 18px" }}>
+                        <strong style={{ color: "#241A14", display: "block" }}>{ticket.studentName}</strong>
+                        <span style={{ fontSize: "0.78rem", color: "#8C7A6A" }}>ID: {ticket.studentId}</span>
+                      </td>
+                      <td style={{ padding: "14px 18px", color: "#66564A" }}>
+                        <div>{ticket.institution}</div>
+                        <span style={{ fontSize: "0.76rem", color: "#8C7A6A" }}>{ticket.department}</span>
+                      </td>
+                      <td style={{ padding: "14px 18px", fontWeight: 600, color: "#241A14" }}>
+                        {ticket.subject}
+                        <span style={{ fontSize: "0.75rem", color: "#8C7A6A", display: "block", marginTop: "2px" }}>
+                          {ticket.messages.length} message(s) in thread
+                        </span>
+                      </td>
+                      <td style={{ padding: "14px 18px", color: "#66564A", fontSize: "0.82rem" }}>
+                        {ticket.createdAt}
+                      </td>
+                      <td style={{ padding: "14px 18px" }}>
+                        <StatusBadge
+                          status={ticket.status === "resolved" ? "approved" : ticket.status === "in_progress" ? "pending" : "due"}
+                          customLabel={ticket.status === "open" ? "Open Ticket" : ticket.status === "in_progress" ? "In Progress" : "Resolved"}
+                        />
+                      </td>
+                      <td style={{ padding: "14px 18px", textAlign: "right" }}>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedEscalation(ticket)}
+                          style={{
+                            background: "var(--theme-color-900)",
+                            color: "#FFFFFF",
+                            border: "none",
+                            padding: "6px 14px",
+                            borderRadius: "8px",
+                            fontSize: "0.8rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                          }}
+                        >
+                          <MessageSquare size={14} /> Respond & View Thread 💬
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+      </div>
+    );
+  };
 
   const renderAnalyticsView = () => {
     return (
@@ -871,321 +871,321 @@ export function AdminPanel({
   };
 
   const renderAuditView = () => {
-        const filteredAuditLogs = store.auditLogs.filter((log) => {
-          const matchesUser = !auditUserSearch || log.actor.toLowerCase().includes(auditUserSearch.toLowerCase());
-          const matchesRole = auditRoleFilter === "all" || log.role === auditRoleFilter;
-          const matchesAction = auditActionFilter === "all" || (log.actionType && log.actionType === auditActionFilter) || log.action.toLowerCase().includes(auditActionFilter.toLowerCase());
-          const matchesDate = !auditDateSearch || log.timestamp.toLowerCase().includes(auditDateSearch.toLowerCase());
-          const matchesStudent = !auditStudentSearch || (log.studentName && log.studentName.toLowerCase().includes(auditStudentSearch.toLowerCase())) || (log.studentId && log.studentId.toLowerCase().includes(auditStudentSearch.toLowerCase())) || log.details.toLowerCase().includes(auditStudentSearch.toLowerCase());
-          const matchesFinancial = !auditFinancialSearch || (log.financialRecordTitle && log.financialRecordTitle.toLowerCase().includes(auditFinancialSearch.toLowerCase())) || log.details.toLowerCase().includes(auditFinancialSearch.toLowerCase());
+    const filteredAuditLogs = store.auditLogs.filter((log) => {
+      const matchesUser = !auditUserSearch || log.actor.toLowerCase().includes(auditUserSearch.toLowerCase());
+      const matchesRole = auditRoleFilter === "all" || log.role === auditRoleFilter;
+      const matchesAction = auditActionFilter === "all" || (log.actionType && log.actionType === auditActionFilter) || log.action.toLowerCase().includes(auditActionFilter.toLowerCase());
+      const matchesDate = !auditDateSearch || log.timestamp.toLowerCase().includes(auditDateSearch.toLowerCase());
+      const matchesStudent = !auditStudentSearch || (log.studentName && log.studentName.toLowerCase().includes(auditStudentSearch.toLowerCase())) || (log.studentId && log.studentId.toLowerCase().includes(auditStudentSearch.toLowerCase())) || log.details.toLowerCase().includes(auditStudentSearch.toLowerCase());
+      const matchesFinancial = !auditFinancialSearch || (log.financialRecordTitle && log.financialRecordTitle.toLowerCase().includes(auditFinancialSearch.toLowerCase())) || log.details.toLowerCase().includes(auditFinancialSearch.toLowerCase());
 
-          return matchesUser && matchesRole && matchesAction && matchesDate && matchesStudent && matchesFinancial;
-        });
+      return matchesUser && matchesRole && matchesAction && matchesDate && matchesStudent && matchesFinancial;
+    });
 
-        const hasActiveAuditFilters = Boolean(
-          auditUserSearch || auditRoleFilter !== "all" || auditActionFilter !== "all" || auditDateSearch || auditStudentSearch || auditFinancialSearch
-        );
+    const hasActiveAuditFilters = Boolean(
+      auditUserSearch || auditRoleFilter !== "all" || auditActionFilter !== "all" || auditDateSearch || auditStudentSearch || auditFinancialSearch
+    );
 
-        return (
-          <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-            
-            {/* HEADER BANNER */}
-            <div style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.35)", borderRadius: "18px", padding: "20px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px" }}>
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "4px" }}>
-                  <span style={{ fontSize: "0.74rem", background: "var(--theme-transparent)", color: "var(--theme-color-900)", border: "1px solid rgba(211, 84, 0, 0.3)", padding: "3px 10px", borderRadius: "999px", fontWeight: 700 }}>
-                    🔒 Immutable Compliance Ledger
-                  </span>
-                  <span style={{ fontSize: "0.82rem", color: "#66564A", fontWeight: 600 }}>Dhaka City College</span>
-                </div>
-                <h1 style={{ margin: 0, fontSize: "1.8rem", fontWeight: 800, color: "#241A14", letterSpacing: "-0.02em" }}>
-                  Institutional Operations Audit Trail
-                </h1>
-                <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "#66564A" }}>
-                  Read-only chronological audit trail tracking all fee assignments, deadline changes, application reviews, head approvals, section transfers, and student imports.
-                </p>
-              </div>
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
 
-              <div style={{ display: "flex", gap: "10px" }}>
-                <span style={{ background: "var(--theme-color-50)", border: "1px solid var(--theme-color-900)", color: "var(--theme-color-900)", padding: "8px 14px", borderRadius: "10px", fontSize: "0.82rem", fontWeight: 800, display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                  <ShieldCheck size={16} /> Strict Read-Only Audit History
-                </span>
-              </div>
-            </div>
-
-            {/* 6-DIMENSION MULTI-FILTER BAR */}
-            <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "16px", padding: "20px", display: "flex", flexDirection: "column", gap: "14px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontSize: "0.82rem", fontWeight: 800, color: "#241A14", textTransform: "uppercase", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                  <Filter size={15} color="var(--theme-color-900)" /> 6-Dimension Audit Filters
-                </span>
-                {hasActiveAuditFilters && (
-                  <button
-                    type="button"
-                    onClick={handleResetAuditFilters}
-                    style={{ background: "none", border: "none", color: "#BE123C", fontSize: "0.82rem", fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
-                  >
-                    <RefreshCw size={13} /> Reset All Filters
-                  </button>
-                )}
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px" }}>
-                
-                {/* 1. USER / ACTOR SEARCH */}
-                <div>
-                  <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#66564A", display: "block", marginBottom: "4px" }}>Actor / User</label>
-                  <input
-                    type="text"
-                    placeholder="Search user name..."
-                    value={auditUserSearch}
-                    onChange={(e) => setAuditUserSearch(e.target.value)}
-                    style={{ width: "100%", padding: "8px 12px", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "8px", fontSize: "0.82rem", color: "#241A14" }}
-                  />
-                </div>
-
-                {/* 2. ROLE FILTER */}
-                <div>
-                  <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#66564A", display: "block", marginBottom: "4px" }}>User Role</label>
-                  <select
-                    value={auditRoleFilter}
-                    onChange={(e) => setAuditRoleFilter(e.target.value as any)}
-                    style={{ width: "100%", padding: "8px 12px", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "8px", fontSize: "0.82rem", color: "#241A14", fontWeight: 600 }}
-                  >
-                    <option value="all">All Roles</option>
-                    <option value="Admin">Admin Only</option>
-                    <option value="Head">Executive Head Only</option>
-                    <option value="Student">Student Only</option>
-                    <option value="System">System AI Engine</option>
-                  </select>
-                </div>
-
-                {/* 3. ACTION TYPE FILTER */}
-                <div>
-                  <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#66564A", display: "block", marginBottom: "4px" }}>Action Category</label>
-                  <select
-                    value={auditActionFilter}
-                    onChange={(e) => setAuditActionFilter(e.target.value)}
-                    style={{ width: "100%", padding: "8px 12px", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "8px", fontSize: "0.82rem", color: "#241A14", fontWeight: 600 }}
-                  >
-                    <option value="all">All Actions</option>
-                    <option value="fee_assignment">Fee Assignment</option>
-                    <option value="deadline_change">Deadline Change</option>
-                    <option value="app_review">Application Review</option>
-                    <option value="forward_head">Forwarded to Head</option>
-                    <option value="section_change">Section Transfer</option>
-                    <option value="student_import">Student Roster Import</option>
-                    <option value="head_approval">Head Final Approval</option>
-                  </select>
-                </div>
-
-                {/* 4. DATE SEARCH */}
-                <div>
-                  <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#66564A", display: "block", marginBottom: "4px" }}>Date / Timestamp</label>
-                  <input
-                    type="text"
-                    placeholder="Search date (e.g. 2026-09-26)..."
-                    value={auditDateSearch}
-                    onChange={(e) => setAuditDateSearch(e.target.value)}
-                    style={{ width: "100%", padding: "8px 12px", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "8px", fontSize: "0.82rem", color: "#241A14" }}
-                  />
-                </div>
-
-                {/* 5. STUDENT SEARCH */}
-                <div>
-                  <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#66564A", display: "block", marginBottom: "4px" }}>Student Target</label>
-                  <input
-                    type="text"
-                    placeholder="Student name or ID..."
-                    value={auditStudentSearch}
-                    onChange={(e) => setAuditStudentSearch(e.target.value)}
-                    style={{ width: "100%", padding: "8px 12px", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "8px", fontSize: "0.82rem", color: "#241A14" }}
-                  />
-                </div>
-
-                {/* 6. FINANCIAL RECORD SEARCH */}
-                <div>
-                  <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#66564A", display: "block", marginBottom: "4px" }}>Financial Record</label>
-                  <input
-                    type="text"
-                    placeholder="Fee title or receipt..."
-                    value={auditFinancialSearch}
-                    onChange={(e) => setAuditFinancialSearch(e.target.value)}
-                    style={{ width: "100%", padding: "8px 12px", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "8px", fontSize: "0.82rem", color: "#241A14" }}
-                  />
-                </div>
-
-              </div>
-            </div>
-
-            {/* AUDIT LOG TABLE */}
-            <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.35)", borderRadius: "18px", overflow: "hidden" }}>
-              <div style={{ padding: "16px 20px", background: "var(--theme-color-50)", borderBottom: "1px solid rgba(196, 154, 108, 0.25)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontSize: "0.88rem", fontWeight: 800, color: "#241A14" }}>
-                  Displaying {filteredAuditLogs.length} Immutable Audit Event Records
-                </span>
-                <span style={{ fontSize: "0.76rem", color: "#8C7A6A" }}>
-                  Append-Only Log • Click any row for comparative diff dossier
-                </span>
-              </div>
-
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
-                  <thead>
-                    <tr style={{ background: "var(--theme-color-50)", textAlign: "left", color: "#66564A", borderBottom: "1px solid rgba(196, 154, 108, 0.3)" }}>
-                      <th style={{ padding: "12px 18px", fontWeight: 700 }}>Log ID & Actor</th>
-                      <th style={{ padding: "12px 18px", fontWeight: 700 }}>Role</th>
-                      <th style={{ padding: "12px 18px", fontWeight: 700 }}>Action Title</th>
-                      <th style={{ padding: "12px 18px", fontWeight: 700 }}>Target Entity & Scope</th>
-                      <th style={{ padding: "12px 18px", fontWeight: 700 }}>Logged Time</th>
-                      <th style={{ padding: "12px 18px", fontWeight: 700, textAlign: "right" }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredAuditLogs.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} style={{ padding: "32px", textAlign: "center", color: "#8C7A6A" }}>
-                          No audit records match the selected multi-filter criteria.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredAuditLogs.map((log) => (
-                        <tr
-                          key={log.id}
-                          onClick={() => setSelectedAuditLog(log)}
-                          style={{ borderBottom: "1px solid rgba(196, 154, 108, 0.2)", cursor: "pointer", transition: "background 0.15s ease" }}
-                          onMouseEnter={(e) => (e.currentTarget.style.background = "var(--theme-color-50)")}
-                          onMouseLeave={(e) => (e.currentTarget.style.background = "#FFFFFF")}
-                        >
-                          {/* LOG ID & ACTOR */}
-                          <td style={{ padding: "14px 18px" }}>
-                            <strong style={{ color: "#241A14", display: "block" }}>{log.actor}</strong>
-                            <span style={{ fontSize: "0.74rem", color: "var(--theme-color-900)", fontWeight: 700 }}>{log.id.toUpperCase()}</span>
-                          </td>
-
-                          {/* ROLE */}
-                          <td style={{ padding: "14px 18px" }}>
-                            <span style={{
-                              padding: "3px 10px",
-                              borderRadius: "6px",
-                              fontSize: "0.75rem",
-                              fontWeight: 800,
-                              background: log.role === "Admin" ? "var(--theme-transparent)" : log.role === "Head" ? "rgba(124, 58, 237, 0.12)" : "rgba(4, 120, 87, 0.12)",
-                              color: log.role === "Admin" ? "var(--theme-color-900)" : log.role === "Head" ? "#7C3AED" : "#047857",
-                            }}>
-                              {log.role}
-                            </span>
-                          </td>
-
-                          {/* ACTION TITLE */}
-                          <td style={{ padding: "14px 18px" }}>
-                            <strong style={{ color: "#241A14", display: "block" }}>{log.action}</strong>
-                            <span style={{ fontSize: "0.76rem", color: "#66564A" }}>{log.details}</span>
-                          </td>
-
-                          {/* TARGET ENTITY */}
-                          <td style={{ padding: "14px 18px" }}>
-                            <span style={{ color: "#241A14", fontWeight: 700, display: "block" }}>
-                              {log.studentName || log.studentId || "Institutional Scope"}
-                            </span>
-                            <span style={{ fontSize: "0.75rem", color: "#8C7A6A" }}>
-                              {log.financialRecordTitle || "System Operation"}
-                            </span>
-                          </td>
-
-                          {/* LOGGED TIME */}
-                          <td style={{ padding: "14px 18px", color: "#8C7A6A", fontSize: "0.82rem", fontFeatureSettings: "'tnum'" }}>
-                            {log.timestamp}
-                          </td>
-
-                          {/* ACTION */}
-                          <td style={{ padding: "14px 18px", textAlign: "right" }}>
-                            <button
-                              type="button"
-                              onClick={(e) => { e.stopPropagation(); setSelectedAuditLog(log); }}
-                              style={{ background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.4)", color: "var(--theme-color-900)", padding: "6px 12px", borderRadius: "8px", fontSize: "0.78rem", fontWeight: 800, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
-                            >
-                              <Eye size={14} /> View Dossier
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-          {/* PHASE 9 — STUDENT WELFARE & DONATIONS AUDIT LEDGER */}
-          <div style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.35)", borderRadius: "16px", padding: "20px", marginTop: "12px" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 800, color: "#241A14" }}>
-                  Student Welfare & Impact Donations Audit Ledger
-                </h3>
-                <p style={{ margin: "2px 0 0", fontSize: "0.84rem", color: "#66564A" }}>
-                  Real-time audit log of student welfare contributions, gateway methods, and earned impact points.
-                </p>
-              </div>
-
-              <span style={{ fontSize: "0.78rem", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.4)", padding: "4px 12px", borderRadius: "999px", fontWeight: 700, color: "var(--theme-color-900)" }}>
-                Formula: ৳100 Donated = 1 Impact Point
+        {/* HEADER BANNER */}
+        <div style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.35)", borderRadius: "18px", padding: "20px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px" }}>
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "4px" }}>
+              <span style={{ fontSize: "0.74rem", background: "var(--theme-transparent)", color: "var(--theme-color-900)", border: "1px solid rgba(211, 84, 0, 0.3)", padding: "3px 10px", borderRadius: "999px", fontWeight: 700 }}>
+                🔒 Immutable Compliance Ledger
               </span>
+              <span style={{ fontSize: "0.82rem", color: "#66564A", fontWeight: 600 }}>Dhaka City College</span>
             </div>
-
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
-                <thead>
-                  <tr style={{ background: "var(--theme-color-50)", textAlign: "left", color: "#66564A", borderBottom: "1px solid rgba(196, 154, 108, 0.3)" }}>
-                    <th style={{ padding: "12px 16px", fontWeight: 700 }}>Student Dossier</th>
-                    <th style={{ padding: "12px 16px", fontWeight: 700 }}>Amount Donated</th>
-                    <th style={{ padding: "12px 16px", fontWeight: 700 }}>Points Earned</th>
-                    <th style={{ padding: "12px 16px", fontWeight: 700 }}>Payment Source</th>
-                    <th style={{ padding: "12px 16px", fontWeight: 700 }}>Logged Date & Time</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[
-                    { student: store.studentProfile.name, id: store.studentProfile.studentId, amount: store.donations.totalDonated, points: store.donations.points, method: "bKash Mobile Banking", date: "2026-09-25 10:15 AM" },
-                    { student: "Tanvir Rahman", id: "DCC-CSE-24-9001", amount: 2500, points: 25, method: "bKash Mobile Banking", date: "2026-09-24 04:30 PM" },
-                    { student: "Anika Tabassum", id: "DCC-CSE-24-9002", amount: 1200, points: 12, method: "City Bank Visa Debit", date: "2026-09-22 01:10 PM" },
-                    { student: "Sajid Khan", id: "DCC-EEE-24-8840", amount: 400, points: 4, method: "Dutch-Bangla Rocket", date: "2026-09-20 09:45 AM" },
-                    { student: "Aria Rahman", id: "DCC-2024-9001", amount: 200, points: 2, method: "bKash Mobile Banking", date: "2026-09-18 11:20 AM" },
-                  ].map((record, index) => (
-                    <tr key={index} style={{ borderBottom: "1px solid rgba(196, 154, 108, 0.2)" }}>
-                      <td style={{ padding: "12px 16px" }}>
-                        <strong style={{ color: "#241A14", display: "block" }}>{record.student}</strong>
-                        <span style={{ fontSize: "0.76rem", color: "#8C7A6A" }}>ID: {record.id}</span>
-                      </td>
-                      <td style={{ padding: "12px 16px", fontWeight: 800, color: "#241A14", fontFeatureSettings: "'tnum'" }}>
-                        {formatTaka(record.amount, false)}
-                      </td>
-                      <td style={{ padding: "12px 16px" }}>
-                        <span style={{ background: "var(--theme-transparent)", color: "var(--theme-color-900)", padding: "3px 10px", borderRadius: "999px", fontSize: "0.78rem", fontWeight: 800 }}>
-                          +{record.points} Impact Pts
-                        </span>
-                      </td>
-                      <td style={{ padding: "12px 16px", color: "#66564A" }}>
-                        {record.method}
-                      </td>
-                      <td style={{ padding: "12px 16px", color: "#8C7A6A", fontSize: "0.82rem" }}>
-                        {record.date}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <h1 style={{ margin: 0, fontSize: "1.8rem", fontWeight: 800, color: "#241A14", letterSpacing: "-0.02em" }}>
+              Institutional Operations Audit Trail
+            </h1>
+            <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "#66564A" }}>
+              Read-only chronological audit trail tracking all fee assignments, deadline changes, application reviews, head approvals, section transfers, and student imports.
+            </p>
           </div>
 
+          <div style={{ display: "flex", gap: "10px" }}>
+            <span style={{ background: "var(--theme-color-50)", border: "1px solid var(--theme-color-900)", color: "var(--theme-color-900)", padding: "8px 14px", borderRadius: "10px", fontSize: "0.82rem", fontWeight: 800, display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <ShieldCheck size={16} /> Strict Read-Only Audit History
+            </span>
+          </div>
         </div>
-      );
-    };
 
-            {/* 6. HUMAN SUPPORT ESCALATION QUEUE (PHASE 8) */}
-      
+        {/* 6-DIMENSION MULTI-FILTER BAR */}
+        <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "16px", padding: "20px", display: "flex", flexDirection: "column", gap: "14px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontSize: "0.82rem", fontWeight: 800, color: "#241A14", textTransform: "uppercase", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <Filter size={15} color="var(--theme-color-900)" /> 6-Dimension Audit Filters
+            </span>
+            {hasActiveAuditFilters && (
+              <button
+                type="button"
+                onClick={handleResetAuditFilters}
+                style={{ background: "none", border: "none", color: "#BE123C", fontSize: "0.82rem", fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
+              >
+                <RefreshCw size={13} /> Reset All Filters
+              </button>
+            )}
+          </div>
 
-{/* 7. INSTITUTIONAL REMINDER RULES & ALERT ENGINE (PHASE 10) */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px" }}>
+
+            {/* 1. USER / ACTOR SEARCH */}
+            <div>
+              <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#66564A", display: "block", marginBottom: "4px" }}>Actor / User</label>
+              <input
+                type="text"
+                placeholder="Search user name..."
+                value={auditUserSearch}
+                onChange={(e) => setAuditUserSearch(e.target.value)}
+                style={{ width: "100%", padding: "8px 12px", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "8px", fontSize: "0.82rem", color: "#241A14" }}
+              />
+            </div>
+
+            {/* 2. ROLE FILTER */}
+            <div>
+              <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#66564A", display: "block", marginBottom: "4px" }}>User Role</label>
+              <select
+                value={auditRoleFilter}
+                onChange={(e) => setAuditRoleFilter(e.target.value as any)}
+                style={{ width: "100%", padding: "8px 12px", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "8px", fontSize: "0.82rem", color: "#241A14", fontWeight: 600 }}
+              >
+                <option value="all">All Roles</option>
+                <option value="Admin">Admin Only</option>
+                <option value="Head">Executive Head Only</option>
+                <option value="Student">Student Only</option>
+                <option value="System">System AI Engine</option>
+              </select>
+            </div>
+
+            {/* 3. ACTION TYPE FILTER */}
+            <div>
+              <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#66564A", display: "block", marginBottom: "4px" }}>Action Category</label>
+              <select
+                value={auditActionFilter}
+                onChange={(e) => setAuditActionFilter(e.target.value)}
+                style={{ width: "100%", padding: "8px 12px", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "8px", fontSize: "0.82rem", color: "#241A14", fontWeight: 600 }}
+              >
+                <option value="all">All Actions</option>
+                <option value="fee_assignment">Fee Assignment</option>
+                <option value="deadline_change">Deadline Change</option>
+                <option value="app_review">Application Review</option>
+                <option value="forward_head">Forwarded to Head</option>
+                <option value="section_change">Section Transfer</option>
+                <option value="student_import">Student Roster Import</option>
+                <option value="head_approval">Head Final Approval</option>
+              </select>
+            </div>
+
+            {/* 4. DATE SEARCH */}
+            <div>
+              <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#66564A", display: "block", marginBottom: "4px" }}>Date / Timestamp</label>
+              <input
+                type="text"
+                placeholder="Search date (e.g. 2026-09-26)..."
+                value={auditDateSearch}
+                onChange={(e) => setAuditDateSearch(e.target.value)}
+                style={{ width: "100%", padding: "8px 12px", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "8px", fontSize: "0.82rem", color: "#241A14" }}
+              />
+            </div>
+
+            {/* 5. STUDENT SEARCH */}
+            <div>
+              <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#66564A", display: "block", marginBottom: "4px" }}>Student Target</label>
+              <input
+                type="text"
+                placeholder="Student name or ID..."
+                value={auditStudentSearch}
+                onChange={(e) => setAuditStudentSearch(e.target.value)}
+                style={{ width: "100%", padding: "8px 12px", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "8px", fontSize: "0.82rem", color: "#241A14" }}
+              />
+            </div>
+
+            {/* 6. FINANCIAL RECORD SEARCH */}
+            <div>
+              <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#66564A", display: "block", marginBottom: "4px" }}>Financial Record</label>
+              <input
+                type="text"
+                placeholder="Fee title or receipt..."
+                value={auditFinancialSearch}
+                onChange={(e) => setAuditFinancialSearch(e.target.value)}
+                style={{ width: "100%", padding: "8px 12px", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "8px", fontSize: "0.82rem", color: "#241A14" }}
+              />
+            </div>
+
+          </div>
+        </div>
+
+        {/* AUDIT LOG TABLE */}
+        <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.35)", borderRadius: "18px", overflow: "hidden" }}>
+          <div style={{ padding: "16px 20px", background: "var(--theme-color-50)", borderBottom: "1px solid rgba(196, 154, 108, 0.25)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontSize: "0.88rem", fontWeight: 800, color: "#241A14" }}>
+              Displaying {filteredAuditLogs.length} Immutable Audit Event Records
+            </span>
+            <span style={{ fontSize: "0.76rem", color: "#8C7A6A" }}>
+              Append-Only Log • Click any row for comparative diff dossier
+            </span>
+          </div>
+
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
+              <thead>
+                <tr style={{ background: "var(--theme-color-50)", textAlign: "left", color: "#66564A", borderBottom: "1px solid rgba(196, 154, 108, 0.3)" }}>
+                  <th style={{ padding: "12px 18px", fontWeight: 700 }}>Log ID & Actor</th>
+                  <th style={{ padding: "12px 18px", fontWeight: 700 }}>Role</th>
+                  <th style={{ padding: "12px 18px", fontWeight: 700 }}>Action Title</th>
+                  <th style={{ padding: "12px 18px", fontWeight: 700 }}>Target Entity & Scope</th>
+                  <th style={{ padding: "12px 18px", fontWeight: 700 }}>Logged Time</th>
+                  <th style={{ padding: "12px 18px", fontWeight: 700, textAlign: "right" }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredAuditLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ padding: "32px", textAlign: "center", color: "#8C7A6A" }}>
+                      No audit records match the selected multi-filter criteria.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredAuditLogs.map((log) => (
+                    <tr
+                      key={log.id}
+                      onClick={() => setSelectedAuditLog(log)}
+                      style={{ borderBottom: "1px solid rgba(196, 154, 108, 0.2)", cursor: "pointer", transition: "background 0.15s ease" }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = "var(--theme-color-50)")}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = "#FFFFFF")}
+                    >
+                      {/* LOG ID & ACTOR */}
+                      <td style={{ padding: "14px 18px" }}>
+                        <strong style={{ color: "#241A14", display: "block" }}>{log.actor}</strong>
+                        <span style={{ fontSize: "0.74rem", color: "var(--theme-color-900)", fontWeight: 700 }}>{log.id.toUpperCase()}</span>
+                      </td>
+
+                      {/* ROLE */}
+                      <td style={{ padding: "14px 18px" }}>
+                        <span style={{
+                          padding: "3px 10px",
+                          borderRadius: "6px",
+                          fontSize: "0.75rem",
+                          fontWeight: 800,
+                          background: log.role === "Admin" ? "var(--theme-transparent)" : log.role === "Head" ? "rgba(124, 58, 237, 0.12)" : "rgba(4, 120, 87, 0.12)",
+                          color: log.role === "Admin" ? "var(--theme-color-900)" : log.role === "Head" ? "#7C3AED" : "#047857",
+                        }}>
+                          {log.role}
+                        </span>
+                      </td>
+
+                      {/* ACTION TITLE */}
+                      <td style={{ padding: "14px 18px" }}>
+                        <strong style={{ color: "#241A14", display: "block" }}>{log.action}</strong>
+                        <span style={{ fontSize: "0.76rem", color: "#66564A" }}>{log.details}</span>
+                      </td>
+
+                      {/* TARGET ENTITY */}
+                      <td style={{ padding: "14px 18px" }}>
+                        <span style={{ color: "#241A14", fontWeight: 700, display: "block" }}>
+                          {log.studentName || log.studentId || "Institutional Scope"}
+                        </span>
+                        <span style={{ fontSize: "0.75rem", color: "#8C7A6A" }}>
+                          {log.financialRecordTitle || "System Operation"}
+                        </span>
+                      </td>
+
+                      {/* LOGGED TIME */}
+                      <td style={{ padding: "14px 18px", color: "#8C7A6A", fontSize: "0.82rem", fontFeatureSettings: "'tnum'" }}>
+                        {log.timestamp}
+                      </td>
+
+                      {/* ACTION */}
+                      <td style={{ padding: "14px 18px", textAlign: "right" }}>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setSelectedAuditLog(log); }}
+                          style={{ background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.4)", color: "var(--theme-color-900)", padding: "6px 12px", borderRadius: "8px", fontSize: "0.78rem", fontWeight: 800, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                        >
+                          <Eye size={14} /> View Dossier
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* PHASE 9 — STUDENT WELFARE & DONATIONS AUDIT LEDGER */}
+        <div style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.35)", borderRadius: "16px", padding: "20px", marginTop: "12px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 800, color: "#241A14" }}>
+                Student Welfare & Impact Donations Audit Ledger
+              </h3>
+              <p style={{ margin: "2px 0 0", fontSize: "0.84rem", color: "#66564A" }}>
+                Real-time audit log of student welfare contributions, gateway methods, and earned impact points.
+              </p>
+            </div>
+
+            <span style={{ fontSize: "0.78rem", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.4)", padding: "4px 12px", borderRadius: "999px", fontWeight: 700, color: "var(--theme-color-900)" }}>
+              Formula: ৳100 Donated = 1 Impact Point
+            </span>
+          </div>
+
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
+              <thead>
+                <tr style={{ background: "var(--theme-color-50)", textAlign: "left", color: "#66564A", borderBottom: "1px solid rgba(196, 154, 108, 0.3)" }}>
+                  <th style={{ padding: "12px 16px", fontWeight: 700 }}>Student Dossier</th>
+                  <th style={{ padding: "12px 16px", fontWeight: 700 }}>Amount Donated</th>
+                  <th style={{ padding: "12px 16px", fontWeight: 700 }}>Points Earned</th>
+                  <th style={{ padding: "12px 16px", fontWeight: 700 }}>Payment Source</th>
+                  <th style={{ padding: "12px 16px", fontWeight: 700 }}>Logged Date & Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[
+                  { student: store.studentProfile.name, id: store.studentProfile.studentId, amount: store.donations.totalDonated, points: store.donations.points, method: "bKash Mobile Banking", date: "2026-09-25 10:15 AM" },
+                  { student: "Tanvir Rahman", id: "DCC-CSE-24-9001", amount: 2500, points: 25, method: "bKash Mobile Banking", date: "2026-09-24 04:30 PM" },
+                  { student: "Anika Tabassum", id: "DCC-CSE-24-9002", amount: 1200, points: 12, method: "City Bank Visa Debit", date: "2026-09-22 01:10 PM" },
+                  { student: "Sajid Khan", id: "DCC-EEE-24-8840", amount: 400, points: 4, method: "Dutch-Bangla Rocket", date: "2026-09-20 09:45 AM" },
+                  { student: "Aria Rahman", id: "DCC-2024-9001", amount: 200, points: 2, method: "bKash Mobile Banking", date: "2026-09-18 11:20 AM" },
+                ].map((record, index) => (
+                  <tr key={index} style={{ borderBottom: "1px solid rgba(196, 154, 108, 0.2)" }}>
+                    <td style={{ padding: "12px 16px" }}>
+                      <strong style={{ color: "#241A14", display: "block" }}>{record.student}</strong>
+                      <span style={{ fontSize: "0.76rem", color: "#8C7A6A" }}>ID: {record.id}</span>
+                    </td>
+                    <td style={{ padding: "12px 16px", fontWeight: 800, color: "#241A14", fontFeatureSettings: "'tnum'" }}>
+                      {formatTaka(record.amount, false)}
+                    </td>
+                    <td style={{ padding: "12px 16px" }}>
+                      <span style={{ background: "var(--theme-transparent)", color: "var(--theme-color-900)", padding: "3px 10px", borderRadius: "999px", fontSize: "0.78rem", fontWeight: 800 }}>
+                        +{record.points} Impact Pts
+                      </span>
+                    </td>
+                    <td style={{ padding: "12px 16px", color: "#66564A" }}>
+                      {record.method}
+                    </td>
+                    <td style={{ padding: "12px 16px", color: "#8C7A6A", fontSize: "0.82rem" }}>
+                      {record.date}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+    );
+  };
+
+  {/* 6. HUMAN SUPPORT ESCALATION QUEUE (PHASE 8) */ }
+
+
+  {/* 7. INSTITUTIONAL REMINDER RULES & ALERT ENGINE (PHASE 10) */ }
   const renderRemindersTab = () => {
     const rules = store.reminderRules || {
       weeklyReminderEnabled: true,
@@ -1199,140 +1199,140 @@ export function AdminPanel({
     };
 
     const handleRunReminders = () => {
-          const res = actions.triggerRemindersRun();
-          alert(`Automated Reminder Engine Executed! Successfully dispatched ${res.count} fee notification alert(s) across student profiles.`);
-        };
-
-        return (
-          <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-            
-            {/* HEADER */}
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
-              <div>
-                <h1 style={{ margin: 0, fontSize: "1.6rem", fontWeight: 800, color: "#241A14" }}>
-                  Institutional Reminder Rules & Automated Alert Engine
-                </h1>
-                <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "#66564A" }}>
-                  Configure automated fee reminder thresholds, near-deadline warnings, and trigger bulk notification dispatches.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                className="ms-btn-primary"
-                onClick={handleRunReminders}
-                style={{ background: "var(--theme-color-900)", color: "#FFFFFF", padding: "10px 20px", borderRadius: "10px", fontSize: "0.9rem", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: "6px" }}
-              >
-                <Zap size={16} /> Trigger Automated Reminders Run Now 🚀
-              </button>
-            </div>
-
-            {/* REMINDER RULES CONFIGURATION GRID */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
-              
-              {/* RULE 1: WEEKLY REMINDERS */}
-              <div style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.35)", borderRadius: "16px", padding: "20px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-                  <div style={{ fontWeight: 800, color: "#241A14", fontSize: "1rem", display: "flex", alignItems: "center", gap: "8px" }}>
-                    <Bell size={18} style={{ color: "var(--theme-color-900)" }} /> Weekly Automated Reminder
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={rules.weeklyReminderEnabled}
-                    onChange={(e) => handleToggleRule("weeklyReminderEnabled", e.target.checked)}
-                    style={{ width: "18px", height: "18px", accentColor: "var(--theme-color-900)", cursor: "pointer" }}
-                  />
-                </div>
-                <p style={{ margin: 0, fontSize: "0.84rem", color: "#66564A", lineHeight: 1.4 }}>
-                  Sends scheduled weekly summary notifications to students with active unpaid semester fees.
-                </p>
-                <span style={{ fontSize: "0.76rem", color: rules.weeklyReminderEnabled ? "#047857" : "#8C7A6A", fontWeight: 700, marginTop: "10px", display: "block" }}>
-                  Status: {rules.weeklyReminderEnabled ? "● ACTIVE & RUNNING" : "○ DISABLED"}
-                </span>
-              </div>
-
-              {/* RULE 2: NEAR-DEADLINE THRESHOLD */}
-              <div style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.35)", borderRadius: "16px", padding: "20px" }}>
-                <div style={{ fontWeight: 800, color: "#241A14", fontSize: "1rem", marginBottom: "8px", display: "flex", alignItems: "center", gap: "8px" }}>
-                  <Clock size={18} style={{ color: "var(--theme-color-900)" }} /> Near-Deadline Alert Threshold
-                </div>
-                <p style={{ margin: "0 0 10px", fontSize: "0.84rem", color: "#66564A" }}>
-                  Trigger high-priority alert when fee due date falls within selected threshold days.
-                </p>
-                <select
-                  value={rules.nearDeadlineDays}
-                  onChange={(e) => handleToggleRule("nearDeadlineDays", Number(e.target.value))}
-                  style={{ width: "100%", padding: "8px 12px", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.4)", borderRadius: "8px", color: "#241A14", fontWeight: 700, outline: "none" }}
-                >
-                  <option value={3}>3 Days Prior to Due Date</option>
-                  <option value={5}>5 Days Prior to Due Date (Recommended)</option>
-                  <option value={7}>7 Days Prior to Due Date</option>
-                  <option value={10}>10 Days Prior to Due Date</option>
-                </select>
-              </div>
-
-              {/* RULE 3: FINAL-DAY EMERGENCY ALERT */}
-              <div style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.35)", borderRadius: "16px", padding: "20px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-                  <div style={{ fontWeight: 800, color: "#241A14", fontSize: "1rem", display: "flex", alignItems: "center", gap: "8px" }}>
-                    <AlertTriangle size={18} style={{ color: "#BE123C" }} /> Final-Day Emergency Alert
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={rules.finalDayAlertEnabled}
-                    onChange={(e) => handleToggleRule("finalDayAlertEnabled", e.target.checked)}
-                    style={{ width: "18px", height: "18px", accentColor: "var(--theme-color-900)", cursor: "pointer" }}
-                  />
-                </div>
-                <p style={{ margin: 0, fontSize: "0.84rem", color: "#66564A", lineHeight: 1.4 }}>
-                  Dispatches emergency notifications on the exact deadline date warning of final payment window.
-                </p>
-                <span style={{ fontSize: "0.76rem", color: rules.finalDayAlertEnabled ? "#047857" : "#8C7A6A", fontWeight: 700, marginTop: "10px", display: "block" }}>
-                  Status: {rules.finalDayAlertEnabled ? "● ACTIVE & RUNNING" : "○ DISABLED"}
-                </span>
-              </div>
-
-              {/* RULE 4: MISSED DEADLINE LATE FEE NOTICE */}
-              <div style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.35)", borderRadius: "16px", padding: "20px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-                  <div style={{ fontWeight: 800, color: "#241A14", fontSize: "1rem", display: "flex", alignItems: "center", gap: "8px" }}>
-                    <XCircle size={18} style={{ color: "#BE123C" }} /> Missed Deadline Overdue Alert
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={rules.overduePenaltyNotice}
-                    onChange={(e) => handleToggleRule("overduePenaltyNotice", e.target.checked)}
-                    style={{ width: "18px", height: "18px", accentColor: "var(--theme-color-900)", cursor: "pointer" }}
-                  />
-                </div>
-                <p style={{ margin: 0, fontSize: "0.84rem", color: "#66564A", lineHeight: 1.4 }}>
-                  Notifies students immediately upon passing due date with instructions for hardship waiver or split request.
-                </p>
-                <span style={{ fontSize: "0.76rem", color: rules.overduePenaltyNotice ? "#047857" : "#8C7A6A", fontWeight: 700, marginTop: "10px", display: "block" }}>
-                  Status: {rules.overduePenaltyNotice ? "● ACTIVE & RUNNING" : "○ DISABLED"}
-                </span>
-              </div>
-
-            </div>
-
-            {/* AUDIT SUMMARY BOX */}
-            <div style={{ background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.4)", borderRadius: "14px", padding: "16px", fontSize: "0.85rem", color: "#66564A", display: "flex", alignItems: "center", gap: "10px" }}>
-              <ShieldCheck size={20} style={{ color: "#047857", flexShrink: 0 }} />
-              <div>
-                <strong>Administrative Control Policy:</strong> Reminder dispatches are logged to the institutional audit log. Clicking "Trigger Automated Reminders Run Now" scans active unpaid fees and pushes alerts to student notification trays instantly.
-              </div>
-            </div>
-
-          </div>
-        );
-      };
+      const res = actions.triggerRemindersRun();
+      alert(`Automated Reminder Engine Executed! Successfully dispatched ${res.count} fee notification alert(s) across student profiles.`);
+    };
 
     return (
+      <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+
+        {/* HEADER */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
+          <div>
+            <h1 style={{ margin: 0, fontSize: "1.6rem", fontWeight: 800, color: "#241A14" }}>
+              Institutional Reminder Rules & Automated Alert Engine
+            </h1>
+            <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "#66564A" }}>
+              Configure automated fee reminder thresholds, near-deadline warnings, and trigger bulk notification dispatches.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            className="ms-btn-primary"
+            onClick={handleRunReminders}
+            style={{ background: "var(--theme-color-900)", color: "#FFFFFF", padding: "10px 20px", borderRadius: "10px", fontSize: "0.9rem", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: "6px" }}
+          >
+            <Zap size={16} /> Trigger Automated Reminders Run Now 🚀
+          </button>
+        </div>
+
+        {/* REMINDER RULES CONFIGURATION GRID */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
+
+          {/* RULE 1: WEEKLY REMINDERS */}
+          <div style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.35)", borderRadius: "16px", padding: "20px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+              <div style={{ fontWeight: 800, color: "#241A14", fontSize: "1rem", display: "flex", alignItems: "center", gap: "8px" }}>
+                <Bell size={18} style={{ color: "var(--theme-color-900)" }} /> Weekly Automated Reminder
+              </div>
+              <input
+                type="checkbox"
+                checked={rules.weeklyReminderEnabled}
+                onChange={(e) => handleToggleRule("weeklyReminderEnabled", e.target.checked)}
+                style={{ width: "18px", height: "18px", accentColor: "var(--theme-color-900)", cursor: "pointer" }}
+              />
+            </div>
+            <p style={{ margin: 0, fontSize: "0.84rem", color: "#66564A", lineHeight: 1.4 }}>
+              Sends scheduled weekly summary notifications to students with active unpaid semester fees.
+            </p>
+            <span style={{ fontSize: "0.76rem", color: rules.weeklyReminderEnabled ? "#047857" : "#8C7A6A", fontWeight: 700, marginTop: "10px", display: "block" }}>
+              Status: {rules.weeklyReminderEnabled ? "● ACTIVE & RUNNING" : "○ DISABLED"}
+            </span>
+          </div>
+
+          {/* RULE 2: NEAR-DEADLINE THRESHOLD */}
+          <div style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.35)", borderRadius: "16px", padding: "20px" }}>
+            <div style={{ fontWeight: 800, color: "#241A14", fontSize: "1rem", marginBottom: "8px", display: "flex", alignItems: "center", gap: "8px" }}>
+              <Clock size={18} style={{ color: "var(--theme-color-900)" }} /> Near-Deadline Alert Threshold
+            </div>
+            <p style={{ margin: "0 0 10px", fontSize: "0.84rem", color: "#66564A" }}>
+              Trigger high-priority alert when fee due date falls within selected threshold days.
+            </p>
+            <select
+              value={rules.nearDeadlineDays}
+              onChange={(e) => handleToggleRule("nearDeadlineDays", Number(e.target.value))}
+              style={{ width: "100%", padding: "8px 12px", background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.4)", borderRadius: "8px", color: "#241A14", fontWeight: 700, outline: "none" }}
+            >
+              <option value={3}>3 Days Prior to Due Date</option>
+              <option value={5}>5 Days Prior to Due Date (Recommended)</option>
+              <option value={7}>7 Days Prior to Due Date</option>
+              <option value={10}>10 Days Prior to Due Date</option>
+            </select>
+          </div>
+
+          {/* RULE 3: FINAL-DAY EMERGENCY ALERT */}
+          <div style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.35)", borderRadius: "16px", padding: "20px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+              <div style={{ fontWeight: 800, color: "#241A14", fontSize: "1rem", display: "flex", alignItems: "center", gap: "8px" }}>
+                <AlertTriangle size={18} style={{ color: "#BE123C" }} /> Final-Day Emergency Alert
+              </div>
+              <input
+                type="checkbox"
+                checked={rules.finalDayAlertEnabled}
+                onChange={(e) => handleToggleRule("finalDayAlertEnabled", e.target.checked)}
+                style={{ width: "18px", height: "18px", accentColor: "var(--theme-color-900)", cursor: "pointer" }}
+              />
+            </div>
+            <p style={{ margin: 0, fontSize: "0.84rem", color: "#66564A", lineHeight: 1.4 }}>
+              Dispatches emergency notifications on the exact deadline date warning of final payment window.
+            </p>
+            <span style={{ fontSize: "0.76rem", color: rules.finalDayAlertEnabled ? "#047857" : "#8C7A6A", fontWeight: 700, marginTop: "10px", display: "block" }}>
+              Status: {rules.finalDayAlertEnabled ? "● ACTIVE & RUNNING" : "○ DISABLED"}
+            </span>
+          </div>
+
+          {/* RULE 4: MISSED DEADLINE LATE FEE NOTICE */}
+          <div style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.35)", borderRadius: "16px", padding: "20px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+              <div style={{ fontWeight: 800, color: "#241A14", fontSize: "1rem", display: "flex", alignItems: "center", gap: "8px" }}>
+                <XCircle size={18} style={{ color: "#BE123C" }} /> Missed Deadline Overdue Alert
+              </div>
+              <input
+                type="checkbox"
+                checked={rules.overduePenaltyNotice}
+                onChange={(e) => handleToggleRule("overduePenaltyNotice", e.target.checked)}
+                style={{ width: "18px", height: "18px", accentColor: "var(--theme-color-900)", cursor: "pointer" }}
+              />
+            </div>
+            <p style={{ margin: 0, fontSize: "0.84rem", color: "#66564A", lineHeight: 1.4 }}>
+              Notifies students immediately upon passing due date with instructions for hardship waiver or split request.
+            </p>
+            <span style={{ fontSize: "0.76rem", color: rules.overduePenaltyNotice ? "#047857" : "#8C7A6A", fontWeight: 700, marginTop: "10px", display: "block" }}>
+              Status: {rules.overduePenaltyNotice ? "● ACTIVE & RUNNING" : "○ DISABLED"}
+            </span>
+          </div>
+
+        </div>
+
+        {/* AUDIT SUMMARY BOX */}
+        <div style={{ background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.4)", borderRadius: "14px", padding: "16px", fontSize: "0.85rem", color: "#66564A", display: "flex", alignItems: "center", gap: "10px" }}>
+          <ShieldCheck size={20} style={{ color: "#047857", flexShrink: 0 }} />
+          <div>
+            <strong>Administrative Control Policy:</strong> Reminder dispatches are logged to the institutional audit log. Clicking "Trigger Automated Reminders Run Now" scans active unpaid fees and pushes alerts to student notification trays instantly.
+          </div>
+        </div>
+
+      </div>
+    );
+  };
+
+  return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
       {/* 1. PROFESSIONAL DATA-DRIVEN ADMIN DASHBOARD (PHASE 11) */}
       {activeTab === "overview" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-          
+
           {/* INSTITUTION DOSSIER BANNER & HEADER */}
           <div style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.35)", borderRadius: "18px", padding: "20px", display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
             <div>
@@ -1374,7 +1374,7 @@ export function AdminPanel({
 
           {/* SUMMARY METRICS GRID (6 OPERATIONAL KPIS) */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px" }}>
-            
+
             {/* TOTAL STUDENTS */}
             <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "14px", padding: "20px", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
               <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "#66564A", textTransform: "uppercase" }}>Total Students</span>
@@ -1454,7 +1454,7 @@ export function AdminPanel({
             <div style={{ fontSize: "0.78rem", fontWeight: 800, color: "#241A14", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: "12px" }}>
               Admin Quick Actions Toolbar
             </div>
-            
+
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
               <button
                 type="button"
@@ -1500,7 +1500,7 @@ export function AdminPanel({
 
           {/* OPERATIONAL ANALYTICS SECTION (DATA-DRIVEN VISUALIZATIONS) */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
-            
+
             {/* COLLECTION TREND & PAYMENT ACTIVITY */}
             <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "16px", padding: "20px", display: "flex", flexDirection: "column", gap: "20px" }}>
               <div>
@@ -1539,7 +1539,7 @@ export function AdminPanel({
                   { gateway: "bKash Mobile Banking", pct: 58, amount: "৳27,95,600", color: "var(--theme-color-900)" },
                   { gateway: "DBBL Rocket", pct: 22, amount: "৳10,60,400", color: "#9A6600" },
                   { gateway: "Visa / Mastercard Debit", pct: 14, amount: "৳6,74,800", color: "#1D4ED8" },
-                  { gateway: "Neo Wallet Balance", pct: 6, amount: "৳2,89,200", color: "#047857" },
+                  { gateway: "Card/Net Banking", pct: 6, amount: "৳2,89,200", color: "#047857" },
                 ].map((gw, idx) => (
                   <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.82rem" }}>
                     <span style={{ color: "#66564A", fontWeight: 600 }}>{gw.gateway}</span>
@@ -1616,7 +1616,7 @@ export function AdminPanel({
 
           {/* ACTION CENTER & OPERATIONAL ALERTS */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
-            
+
             {/* PENDING PARTIAL PAYMENT REVIEW QUEUE */}
             <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "16px", padding: "20px", display: "flex", flexDirection: "column", gap: "14px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -1944,7 +1944,7 @@ export function AdminPanel({
                   <th style={{ padding: "12px 16px", fontWeight: 700 }}>Class/Year</th>
                   <th style={{ padding: "12px 16px", fontWeight: 700 }}>Section</th>
                   <th style={{ padding: "12px 16px", fontWeight: 700 }}>Fee Status</th>
-                  <th style={{ padding: "12px 16px", fontWeight: 700 }}>Wallet</th>
+
                   <th style={{ padding: "12px 16px", fontWeight: 700 }}>Last Activity</th>
                   <th style={{ padding: "12px 16px", fontWeight: 700, textAlign: "right" }}>Actions</th>
                 </tr>
@@ -2007,29 +2007,25 @@ export function AdminPanel({
                           fontWeight: 800,
                           background:
                             s.feeStatus === "Paid" ? "rgba(4, 120, 87, 0.12)" :
-                            s.feeStatus === "Pending" ? "rgba(217, 119, 6, 0.12)" :
-                            s.feeStatus === "Overdue" ? "rgba(190, 18, 60, 0.12)" :
-                            "rgba(124, 58, 237, 0.12)",
+                              s.feeStatus === "Pending" ? "rgba(217, 119, 6, 0.12)" :
+                                s.feeStatus === "Overdue" ? "rgba(190, 18, 60, 0.12)" :
+                                  "rgba(124, 58, 237, 0.12)",
                           color:
                             s.feeStatus === "Paid" ? "#047857" :
-                            s.feeStatus === "Pending" ? "#D97706" :
-                            s.feeStatus === "Overdue" ? "#BE123C" :
-                            "#7C3AED",
-                          border: `1px solid ${
-                            s.feeStatus === "Paid" ? "rgba(4, 120, 87, 0.3)" :
-                            s.feeStatus === "Pending" ? "rgba(217, 119, 6, 0.3)" :
-                            s.feeStatus === "Overdue" ? "rgba(190, 18, 60, 0.3)" :
-                            "rgba(124, 58, 237, 0.3)"
-                          }`
+                              s.feeStatus === "Pending" ? "#D97706" :
+                                s.feeStatus === "Overdue" ? "#BE123C" :
+                                  "#7C3AED",
+                          border: `1px solid ${s.feeStatus === "Paid" ? "rgba(4, 120, 87, 0.3)" :
+                              s.feeStatus === "Pending" ? "rgba(217, 119, 6, 0.3)" :
+                                s.feeStatus === "Overdue" ? "rgba(190, 18, 60, 0.3)" :
+                                  "rgba(124, 58, 237, 0.3)"
+                            }`
                         }}>
                           {s.feeStatus}
                         </span>
                       </td>
 
-                      {/* 7. WALLET */}
-                      <td style={{ padding: "12px 16px", fontWeight: 800, color: "#241A14", fontFeatureSettings: "'tnum'" }}>
-                        {formatTaka(s.walletBalance, false)}
-                      </td>
+
 
                       {/* 8. LAST ACTIVITY */}
                       <td style={{ padding: "12px 16px", color: "#8C7A6A", fontSize: "0.8rem" }}>
@@ -2138,7 +2134,7 @@ export function AdminPanel({
         </div>
       )}
 
-      
+
       {/* 9. PHASE 13 — ACADEMIC STRUCTURE MANAGEMENT */}
       {activeTab === "academic" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
@@ -2183,7 +2179,7 @@ export function AdminPanel({
             <div style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.35)", borderRadius: "14px", padding: "16px" }}>
               <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "#66564A", display: "block" }}>Total Enrolled</span>
               <strong style={{ fontSize: "1.4rem", fontWeight: 800, color: "#241A14" }}>{store.students.length} Students</strong>
-              <p style={{ margin: "4px 0 0", fontSize: "0.76rem", color: "#8C7A6A" }}>Identities & Wallets Preserved</p>
+              <p style={{ margin: "4px 0 0", fontSize: "0.76rem", color: "#8C7A6A" }}>Identities Preserved</p>
             </div>
           </div>
 
@@ -2587,7 +2583,7 @@ export function AdminPanel({
               <div style={{ background: "rgba(4, 120, 87, 0.08)", border: "1px solid rgba(4, 120, 87, 0.3)", borderRadius: "12px", padding: "14px", display: "flex", alignItems: "center", gap: "12px" }}>
                 <CheckCircle2 size={22} color="#047857" style={{ flexShrink: 0 }} />
                 <div style={{ fontSize: "0.84rem", color: "#047857" }}>
-                  <strong>Preservation Guarantee:</strong> Promotion updates academic placement tags (`classYear`, `semester`, `classSection`). Student legal identities, NID verification, Neo Cash digital wallet balances, payment ledgers, and transaction receipt histories remain <strong>100% preserved</strong> without re-entering student profiles.
+                  <strong>Preservation Guarantee:</strong> Promotion updates academic placement tags (`classYear`, `semester`, `classSection`). Student legal identities, NID verification, payment ledgers, and transaction receipt histories remain <strong>100% preserved</strong> without re-entering student profiles.
                 </div>
               </div>
 
@@ -2604,7 +2600,7 @@ export function AdminPanel({
                         <th style={{ padding: "10px 14px" }}>Student ID</th>
                         <th style={{ padding: "10px 14px" }}>Current Placement</th>
                         <th style={{ padding: "10px 14px" }}>Target Placement</th>
-                        <th style={{ padding: "10px 14px" }}>Wallet Balance</th>
+
                         <th style={{ padding: "10px 14px" }}>Standing</th>
                       </tr>
                     </thead>
@@ -2630,7 +2626,7 @@ export function AdminPanel({
                             <td style={{ padding: "10px 14px", fontFamily: "monospace", color: "var(--theme-color-900)", fontWeight: 700 }}>{s.studentId}</td>
                             <td style={{ padding: "10px 14px", color: "#66564A" }}>{s.department} {s.classYear} ({s.semester})</td>
                             <td style={{ padding: "10px 14px", fontWeight: 700, color: "#047857" }}>{s.department} {promoTargetClassYear} ({promoTargetSemester})</td>
-                            <td style={{ padding: "10px 14px", fontWeight: 800, fontFeatureSettings: "'tnum'" }}>{formatTaka(s.walletBalance, false)}</td>
+
                             <td style={{ padding: "10px 14px" }}>
                               <span style={{ padding: "2px 8px", borderRadius: "999px", fontSize: "0.74rem", fontWeight: 800, background: "rgba(4, 120, 87, 0.12)", color: "#047857" }}>
                                 {s.status}
@@ -3406,7 +3402,7 @@ export function AdminPanel({
         </div>
       )}
 
-      
+
       {/* 10. PHASE 16 — ADMIN PARTIAL PAYMENT REVIEW QUEUE */}
       {activeTab === "applications" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
@@ -3587,16 +3583,16 @@ export function AdminPanel({
                             fontWeight: 800,
                             background:
                               app.status === "approved_head" || app.status === "paid" ? "rgba(4, 120, 87, 0.12)" :
-                              app.status === "forwarded_head" ? "rgba(124, 58, 237, 0.12)" :
-                              app.status === "changes_requested" ? "rgba(217, 119, 6, 0.12)" :
-                              app.status.includes("rejected") ? "rgba(190, 18, 60, 0.12)" :
-                              "var(--theme-transparent)",
+                                app.status === "forwarded_head" ? "rgba(124, 58, 237, 0.12)" :
+                                  app.status === "changes_requested" ? "rgba(217, 119, 6, 0.12)" :
+                                    app.status.includes("rejected") ? "rgba(190, 18, 60, 0.12)" :
+                                      "var(--theme-transparent)",
                             color:
                               app.status === "approved_head" || app.status === "paid" ? "#047857" :
-                              app.status === "forwarded_head" ? "#7C3AED" :
-                              app.status === "changes_requested" ? "#D97706" :
-                              app.status.includes("rejected") ? "#BE123C" :
-                              "var(--theme-color-900)",
+                                app.status === "forwarded_head" ? "#7C3AED" :
+                                  app.status === "changes_requested" ? "#D97706" :
+                                    app.status.includes("rejected") ? "#BE123C" :
+                                      "var(--theme-color-900)",
                           }}>
                             {app.status === "forwarded_head" ? "Awaiting Head Approval" : app.status.replace("_", " ").toUpperCase()}
                           </span>
@@ -3622,9 +3618,9 @@ export function AdminPanel({
         </div>
       )}
 
-      
+
       {/* PHASE 18 — IMMUTABLE INSTITUTIONAL AUDIT TRAIL */}
-      
+
 
       {/* ESCALATION TICKET RESPONSE MODAL */}
       {selectedEscalation && (
@@ -3652,7 +3648,7 @@ export function AdminPanel({
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-              
+
               {/* Subject Banner */}
               <div style={{ background: "var(--theme-color-50)", border: "1px solid rgba(211, 84, 0, 0.3)", padding: "12px 16px", borderRadius: "10px", color: "#241A14", fontWeight: 700, fontSize: "0.92rem" }}>
                 Topic: {selectedEscalation.subject}
@@ -3663,7 +3659,7 @@ export function AdminPanel({
                 <span style={{ fontSize: "0.75rem", fontWeight: 800, color: "#8C7A6A", textTransform: "uppercase", letterSpacing: "0.04em" }}>
                   Conversation Thread
                 </span>
-                
+
                 {selectedEscalation.messages.map((msg) => (
                   <div
                     key={msg.id}
@@ -3735,7 +3731,7 @@ export function AdminPanel({
           onClick={(e) => { if (e.target === e.currentTarget) setReviewApp(null); }}
         >
           <div className="ms-modal" style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.4)", borderRadius: "20px", width: "100%", maxWidth: "800px", maxHeight: "90vh", overflowY: "auto", padding: "20px", boxShadow: "0 24px 48px rgba(36, 26, 20, 0.3)", display: "flex", flexDirection: "column", gap: "18px" }}>
-            
+
             {/* HEADER */}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid rgba(196, 154, 108, 0.25)", paddingBottom: "12px" }}>
               <div>
@@ -3901,7 +3897,7 @@ export function AdminPanel({
           onClick={(e) => { if (e.target === e.currentTarget) setSelectedStudentDossier(null); }}
         >
           <div className="ms-modal" style={{ background: "#FFFFFF", border: "1.5px solid rgba(196, 154, 108, 0.4)", borderRadius: "20px", width: "100%", maxWidth: "950px", maxHeight: "90vh", overflowY: "auto", boxShadow: "0 24px 48px rgba(36, 26, 20, 0.25)", display: "flex", flexDirection: "column" }}>
-            
+
             {/* MODAL HEADER */}
             <div style={{ padding: "20px 24px", background: "var(--theme-color-50)", borderBottom: "1px solid rgba(196, 154, 108, 0.3)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
@@ -4098,26 +4094,7 @@ export function AdminPanel({
                 </div>
               </div>
 
-              {/* WALLET BALANCE */}
-              <div style={{ background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "12px", padding: "12px" }}>
-                <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "#66564A", display: "block" }}>Neo Cash Wallet Balance</span>
-                <strong style={{ fontSize: "1.2rem", fontWeight: 800, color: "#241A14", fontFeatureSettings: "'tnum'" }}>
-                  {formatTaka(selectedStudentDossier.walletBalance, false)}
-                </strong>
-              </div>
 
-              {/* WELFARE / IMPACT */}
-              <div style={{ background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "12px", padding: "12px" }}>
-                <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "#66564A", display: "block" }}>Welfare & Impact Pts</span>
-                <div style={{ display: "flex", alignItems: "baseline", gap: "6px", marginTop: "2px" }}>
-                  <strong style={{ fontSize: "1.2rem", fontWeight: 800, color: "var(--theme-color-900)" }}>
-                    {store.studentProfile.studentId === selectedStudentDossier.studentId ? store.donations.points : 12} Pts
-                  </strong>
-                  <span style={{ fontSize: "0.74rem", color: "#8C7A6A" }}>
-                    ({formatTaka(store.studentProfile.studentId === selectedStudentDossier.studentId ? store.donations.totalDonated : 1200, false)})
-                  </span>
-                </div>
-              </div>
             </div>
 
             {/* DOSSIER TABS NAVIGATION */}
@@ -4127,7 +4104,7 @@ export function AdminPanel({
                 { id: "academic", label: "Academic Info", icon: Award },
                 { id: "fees", label: "Assigned Fees", icon: CreditCard },
                 { id: "transactions", label: "Transactions", icon: FileText },
-                { id: "wallet", label: "Wallet Context", icon: Wallet },
+
                 { id: "partial", label: "Partial Applications", icon: ShieldCheck },
                 { id: "notifications", label: "Notifications", icon: Bell },
                 { id: "activity", label: "Activity Log", icon: Activity },
@@ -4162,7 +4139,7 @@ export function AdminPanel({
 
             {/* DOSSIER TAB CONTENT BODY */}
             <div style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "20px" }}>
-              
+
               {/* 1. IDENTITY TAB */}
               {activeDossierTab === "identity" && (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
@@ -4284,28 +4261,7 @@ export function AdminPanel({
                   </div>
                 </div>
               )}
-
-              {/* 5. WALLET TAB */}
-              {activeDossierTab === "wallet" && (
-                <div style={{ background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "12px", padding: "16px", display: "flex", flexDirection: "column", gap: "12px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <div>
-                      <h4 style={{ margin: 0, fontSize: "0.95rem", color: "#241A14", fontWeight: 800 }}>
-                        Student Digital Wallet Context
-                      </h4>
-                      <p style={{ margin: "2px 0 0", fontSize: "0.82rem", color: "#66564A" }}>
-                        Digital wallet used for direct automated fee settlement and top-ups.
-                      </p>
-                    </div>
-                    <strong style={{ fontSize: "1.25rem", color: "var(--theme-color-900)", fontFeatureSettings: "'tnum'" }}>
-                      {formatTaka(selectedStudentDossier.walletBalance, false)}
-                    </strong>
-                  </div>
-                  <div style={{ background: "#FFFFFF", padding: "12px", borderRadius: "8px", border: "1px solid rgba(196, 154, 108, 0.2)", fontSize: "0.84rem", color: "#66564A" }}>
-                    Primary Linked Mobile Wallet: <strong>bKash Account (+880 1711-908234)</strong> • Status: <strong>Active & Verified</strong>
-                  </div>
-                </div>
-              )}
+              {/* 5. WALLET TAB REMOVED */}
 
               {/* 6. PARTIAL PAYMENT APPLICATIONS TAB */}
               {activeDossierTab === "partial" && (
@@ -4379,18 +4335,18 @@ export function AdminPanel({
 
 
       {/* PHASE 14 — SAFETY BULK ASSIGNMENT CONFIRMATION MODAL */}
-      
+
       {/* PHASE 17 — ADMIN FINANCIAL INTELLIGENCE & ANALYTICS */}
-      
 
 
 
-      
+
+
       {/* DEMO CONTACT OPERATIONS CENTER MODAL (PHASE 17) */}
       {contactModalStudent && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(36, 26, 20, 0.65)", backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1100, padding: "20px" }}>
           <div style={{ background: "#FFFFFF", border: "2px solid var(--theme-color-900)", borderRadius: "20px", width: "100%", maxWidth: "640px", padding: "20px", boxShadow: "0 24px 48px rgba(36, 26, 20, 0.3)", display: "flex", flexDirection: "column", gap: "18px" }}>
-            
+
             {/* HEADER */}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
@@ -4545,7 +4501,7 @@ export function AdminPanel({
 
             {contactChannel === "call" && (
               <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                
+
                 {/* VOICE CALL SIMULATION DISPLAY */}
                 <div style={{ background: "var(--theme-color-50)", border: "2px solid #047857", borderRadius: "14px", padding: "20px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "10px" }}>
                   <div style={{ width: "54px", height: "54px", borderRadius: "50%", background: callState === "connected" ? "#047857" : "var(--theme-color-900)", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -4615,12 +4571,12 @@ export function AdminPanel({
       )}
 
 
-      
+
       {/* PHASE 18 — STRICT READ-ONLY AUDIT RECORD INSPECTION DOSSIER */}
       {selectedAuditLog && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(36, 26, 20, 0.65)", backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1100, padding: "20px" }}>
           <div style={{ background: "#FFFFFF", border: "2px solid var(--theme-color-900)", borderRadius: "20px", width: "100%", maxWidth: "680px", padding: "26px", boxShadow: "0 24px 48px rgba(36, 26, 20, 0.3)", display: "flex", flexDirection: "column", gap: "20px" }}>
-            
+
             {/* MODAL HEADER */}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
               <div>
@@ -4680,7 +4636,7 @@ export function AdminPanel({
 
             {/* BEFORE VALUE VS AFTER VALUE COMPARATIVE DIFF BOX */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
-              
+
               {/* BEFORE VALUE BOX */}
               <div style={{ background: "rgba(190, 18, 60, 0.04)", border: "1.5px solid rgba(190, 18, 60, 0.3)", borderRadius: "14px", padding: "16px", display: "flex", flexDirection: "column", gap: "6px" }}>
                 <span style={{ fontSize: "0.74rem", fontWeight: 800, color: "#BE123C", textTransform: "uppercase", letterSpacing: "0.04em" }}>
@@ -4745,7 +4701,7 @@ export function AdminPanel({
       {showAddStudentModal && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(36, 26, 20, 0.65)", backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1100, padding: "20px" }}>
           <div style={{ background: "#FFFFFF", border: "2px solid var(--theme-color-900)", borderRadius: "20px", width: "100%", maxWidth: "600px", padding: "20px", boxShadow: "0 24px 48px rgba(36, 26, 20, 0.3)", display: "flex", flexDirection: "column", gap: "16px" }}>
-            
+
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid rgba(196, 154, 108, 0.3)", paddingBottom: "12px" }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: "1.2rem", fontWeight: 800, color: "#241A14" }}>
@@ -4853,7 +4809,7 @@ export function AdminPanel({
           onClick={(e) => { if (e.target === e.currentTarget) setShowBulkConfirmModal(false); }}
         >
           <div className="ms-modal" style={{ background: "#FFFFFF", border: "2px solid var(--theme-color-900)", borderRadius: "20px", width: "100%", maxWidth: "560px", maxHeight: "90vh", overflowY: "auto", padding: "20px", boxShadow: "0 24px 48px rgba(36, 26, 20, 0.3)", display: "flex", flexDirection: "column", gap: "18px" }}>
-            
+
             <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
               <div style={{ width: "42px", height: "42px", borderRadius: "50%", background: "var(--theme-color-50)", border: "1.5px solid var(--theme-color-900)", display: "flex", alignItems: "center", justifyContent: "center" }}>
                 <AlertTriangle size={22} color="var(--theme-color-900)" />

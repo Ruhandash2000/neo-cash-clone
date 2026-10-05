@@ -22,7 +22,8 @@ import {
   WalletCards,
 } from "lucide-react";
 
-import faqIllustration from "../assets/faq-financial-planning.png";
+import faqIllustration from "../assets/faq-financial-planning-new.png";
+import greenLogo from "../assets/neo-green-logo.png";
 import purpleLogo from "../assets/neo-purple-logo.png";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
@@ -212,13 +213,13 @@ function Contact() {
 }
 
 /** Global Footer Component */
-function Footer() {
+function Footer({ theme }: { theme: "purple" | "green" }) {
   return (
     <footer className="site-footer">
       <div className="footer-shell">
         <div className="footer-brand">
           <a href="#top" className="footer-logo" aria-label="Neo home">
-            <img src={purpleLogo} alt="Neo" />
+            <img src={theme === "purple" ? purpleLogo : greenLogo} alt="Neo" />
           </a>
           <p>No paperwork. No queues. No cash.<br />Only fast, secure, AI-powered automation.</p>
           <h2>Contact</h2>
@@ -256,13 +257,13 @@ function Footer() {
 }
 
 /** Home Content Wrapper containing all additional home page sections */
-export function HomeSections() {
+export function HomeSections({ theme }: { theme: "purple" | "green" }) {
   return (
-    <div className="home-content">
+    <div className={`home-content theme-${theme}`}>
       <WhyChooseUs />
       <Questions />
       <Contact />
-      <Footer />
+      <Footer theme={theme} />
     </div>
   );
 }

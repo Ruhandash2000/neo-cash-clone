@@ -28,11 +28,10 @@ interface Fee {
 interface Props {
   fee: Fee;
   institutionId: string;
-  walletBalance: number;
   onClose: () => void;
 }
 
-export function FeePaymentModal({ fee, institutionId, walletBalance, onClose }: Props) {
+export function FeePaymentModal({ fee, institutionId, onClose }: Props) {
   const [, actions] = useNeoStore();
   const isPartialAllowed = fee.partial_allowed && !!fee.approved_partial_amt;
   const [payMode, setPayMode] = useState<"full" | "partial">(
@@ -51,18 +50,6 @@ export function FeePaymentModal({ fee, institutionId, walletBalance, onClose }: 
     : null;
 
   const amountFmt = (n: number) => `৳${n.toLocaleString("en-BD")}`;
-
-  const handlePayWithWallet = () => {
-    setBusy(true);
-    setError("");
-    const res = actions.payFee(fee.id, "Neo Cash Wallet", payAmount);
-    setBusy(false);
-    if (res.ok) {
-      onClose();
-    } else {
-      setError(res.error || "Wallet payment failed.");
-    }
-  };
 
   const handlePay = async () => {
     setBusy(true);
@@ -242,15 +229,7 @@ export function FeePaymentModal({ fee, institutionId, walletBalance, onClose }: 
               <span style={{ fontSize: "0.83rem", color: "#66564A" }}>Gateway fee</span>
               <span style={{ fontWeight: 700, color: "#047857" }}>Free</span>
             </div>
-            {walletBalance >= payAmount && (
-              <div style={{
-                display: "flex", justifyContent: "space-between",
-                paddingTop: "8px", borderTop: "1px dashed rgba(196, 154, 108, 0.4)",
-              }}>
-                <span style={{ fontSize: "0.83rem", color: "#66564A" }}>Wallet balance after</span>
-                <span style={{ fontWeight: 700, color: "var(--theme-color-900)" }}>{amountFmt(walletBalance - payAmount)}</span>
-              </div>
-            )}
+
           </div>
 
           {/* Error */}
@@ -277,29 +256,7 @@ export function FeePaymentModal({ fee, institutionId, walletBalance, onClose }: 
             </span>
           </div>
 
-          {/* Wallet Balance Payment Option (Instant) */}
-          {walletBalance >= payAmount && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handlePayWithWallet}
-              style={{
-                width: "100%", display: "flex", alignItems: "center",
-                justifyContent: "center", gap: "8px",
-                padding: "13px",
-                background: "#047857",
-                color: "#FFF", border: "none", borderRadius: "12px",
-                fontSize: "0.95rem", fontWeight: 800,
-                cursor: busy ? "not-allowed" : "pointer",
-                marginBottom: "12px",
-                boxShadow: "0 4px 12px rgba(4, 120, 87, 0.25)",
-              }}
-            >
-              <CheckCircle2 size={18} />
-              Pay {amountFmt(payAmount)} from Wallet Balance
-            </button>
-          )}
-
+          {/* Wallet Payment Removed */}
           {/* SSLCommerz CTA */}
           <button
             type="button"

@@ -8,7 +8,12 @@ import { BiometricPanel } from "./biometric-panel";
 import { StudentVerificationFlow } from "@/components/verification/student-verification-flow";
 import { CreditCard, Wallet, Sparkles, ShieldCheck } from "lucide-react";
 import purpleLogo from "@/assets/neo-purple-logo.png";
-
+import greenLogo from "@/assets/neo-green-logo.png";
+import chatboxIcon from "@/assets/chatboxicon.png";
+import darkGreenLogo from "@/assets/neo-dark-green-logo.png";
+import navyLogo from "@/assets/neo-navy-logo.png";
+import maroonLogo from "@/assets/neo-maroon-logo.png";
+import blueLogo from "@/assets/neo-blue-logo.png";
 /** View modes for the authentication modal dialog */
 type View = "login" | "biometric" | "forgot" | "signup";
 
@@ -23,6 +28,139 @@ type SignupErrors = {
   repeat?: string;
   terms?: string;
   form?: string;
+};
+
+const BouncingLogos = () => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const logoRefs = useRef<Array<HTMLImageElement | null>>([]);
+  
+  // physics state: x, y, dx, dy, radius
+  const state = useRef([
+    { x: 70, y: 70, dx: 1.2, dy: 0.9, r: 60, src: purpleLogo, filter: "drop-shadow(0 0 35px rgba(211,84,0,0.65))" },
+    { x: 250, y: 150, dx: -0.8, dy: 1.1, r: 45, src: greenLogo, filter: "drop-shadow(0 0 25px rgba(16,185,129,0.5))" },
+    { x: 100, y: 350, dx: 1.0, dy: -1.3, r: 50, src: chatboxIcon, filter: "drop-shadow(0 0 30px rgba(139,92,246,0.6))" },
+    { x: 200, y: 300, dx: -1.2, dy: -0.8, r: 40, src: darkGreenLogo, filter: "drop-shadow(0 0 25px rgba(5,150,105,0.6))" },
+    { x: 50, y: 250, dx: 0.9, dy: 1.5, r: 48, src: navyLogo, filter: "drop-shadow(0 0 28px rgba(30,58,138,0.6))" },
+    { x: 150, y: 50, dx: -1.1, dy: -0.5, r: 55, src: maroonLogo, filter: "drop-shadow(0 0 32px rgba(153,27,27,0.6))" },
+    { x: 280, y: 400, dx: 0.7, dy: -1.0, r: 38, src: blueLogo, filter: "drop-shadow(0 0 22px rgba(59,130,246,0.6))" },
+  ]);
+
+  useEffect(() => {
+    let animationId: number;
+    
+    // Slight delay to allow DOM to render container dimensions
+    const startPhysics = () => {
+      const updatePhysics = () => {
+        const container = containerRef.current;
+        if (!container) return;
+        const width = container.clientWidth;
+        const height = container.clientHeight;
+        if (width === 0 || height === 0) {
+          animationId = requestAnimationFrame(updatePhysics);
+          return;
+        }
+
+        const items = state.current;
+        
+        // Update positions
+        for (let i = 0; i < items.length; i++) {
+          items[i].x += items[i].dx;
+          items[i].y += items[i].dy;
+
+          // Wall collisions
+          if (items[i].x - items[i].r < 0) {
+            items[i].x = items[i].r;
+            items[i].dx *= -1;
+          } else if (items[i].x + items[i].r > width) {
+            items[i].x = width - items[i].r;
+            items[i].dx *= -1;
+          }
+
+          if (items[i].y - items[i].r < 0) {
+            items[i].y = items[i].r;
+            items[i].dy *= -1;
+          } else if (items[i].y + items[i].r > height) {
+            items[i].y = height - items[i].r;
+            items[i].dy *= -1;
+          }
+        }
+
+        // Object collisions
+        for (let i = 0; i < items.length; i++) {
+          for (let j = i + 1; j < items.length; j++) {
+            const dx = items[j].x - items[i].x;
+            const dy = items[j].y - items[i].y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const min_dist = items[i].r + items[j].r;
+
+            if (dist < min_dist) {
+              // Collision detected! simple elastic bounce
+              const angle = Math.atan2(dy, dx);
+              const sin = Math.sin(angle);
+              const cos = Math.cos(angle);
+
+              // Rotate velocities
+              const vx1 = items[i].dx * cos + items[i].dy * sin;
+              const vy1 = items[i].dy * cos - items[i].dx * sin;
+              const vx2 = items[j].dx * cos + items[j].dy * sin;
+              const vy2 = items[j].dy * cos - items[j].dx * sin;
+
+              // Swap the 1D velocities
+              items[i].dx = vx2 * cos - vy1 * sin;
+              items[i].dy = vy1 * cos + vx2 * sin;
+              items[j].dx = vx1 * cos - vy2 * sin;
+              items[j].dy = vy2 * cos + vx1 * sin;
+
+              // Separate them so they don't stick
+              const overlap = (min_dist - dist) / 2;
+              items[i].x -= overlap * cos;
+              items[i].y -= overlap * sin;
+              items[j].x += overlap * cos;
+              items[j].y += overlap * sin;
+            }
+          }
+        }
+
+        // Apply to DOM
+        for (let i = 0; i < items.length; i++) {
+          const el = logoRefs.current[i];
+          if (el) {
+            el.style.transform = `translate(${items[i].x - items[i].r}px, ${items[i].y - items[i].r}px)`;
+          }
+        }
+
+        animationId = requestAnimationFrame(updatePhysics);
+      };
+      
+      animationId = requestAnimationFrame(updatePhysics);
+    };
+
+    startPhysics();
+    return () => cancelAnimationFrame(animationId);
+  }, []);
+
+  return (
+    <div ref={containerRef} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, overflow: "hidden" }}>
+      {state.current.map((item, i) => (
+        <img
+          key={i}
+          ref={el => logoRefs.current[i] = el}
+          src={item.src}
+          style={{
+            position: "absolute",
+            top: 0, left: 0, // Using translate for positioning
+            width: item.r * 2 + "px",
+            height: item.r * 2 + "px",
+            objectFit: "contain",
+            filter: item.filter,
+            willChange: "transform",
+            transform: `translate(${item.x - item.r}px, ${item.y - item.r}px)`
+          }}
+          alt=""
+        />
+      ))}
+    </div>
+  );
 };
 
 /**
@@ -146,8 +284,8 @@ export function LoginModal({
       });
       return;
     }
-    // Go to university verification before finalising
-    setSignupStage("verify");
+    // Skip immediate verification, go straight to dashboard
+    void finishLogin();
   };
 
   /** Enroll biometric passkey during signup */
@@ -247,8 +385,8 @@ export function LoginModal({
     setStatus({ tone: "info", message: "Connecting to Google..." });
     setBusy(true);
     try {
-      // After Google OAuth, redirect to institution setup for new users
-      const redirectUrl = `${window.location.origin}/institution-setup`;
+      // After Google OAuth, redirect to dashboard. Institution verification happens later via SSO.
+      const redirectUrl = `${window.location.origin}/dashboard`;
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
@@ -329,287 +467,36 @@ export function LoginModal({
             style={{
               position: "relative",
               overflow: "hidden",
-              background: "linear-gradient(155deg, #120826 0%, #0c061a 50%, #15092b 100%)",
+              background: "linear-gradient(155deg, #110C18 0%, #08060A 50%, #130D11 100%)",
               fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
             }}
           >
-            {/* Animated background orbs */}
+            {/* Animated background orbs matching project themes */}
             <div style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }}>
               <div style={{
                 position: "absolute", top: "8%", left: "10%",
                 width: "240px", height: "240px", borderRadius: "50%",
-                background: "radial-gradient(circle, rgba(124,58,237,0.38) 0%, transparent 70%)",
+                background: "radial-gradient(circle, rgba(124,58,237,0.38) 0%, transparent 70%)", // Purple (Landing)
                 animation: "authOrb1 7s ease-in-out infinite",
               }} />
               <div style={{
                 position: "absolute", bottom: "12%", right: "8%",
                 width: "200px", height: "200px", borderRadius: "50%",
-                background: "radial-gradient(circle, rgba(99,102,241,0.28) 0%, transparent 70%)",
+                background: "radial-gradient(circle, rgba(211,84,0,0.32) 0%, transparent 70%)", // Burnt Orange (Dashboard)
                 animation: "authOrb2 9s ease-in-out infinite",
               }} />
               <div style={{
                 position: "absolute", top: "45%", right: "20%",
                 width: "140px", height: "140px", borderRadius: "50%",
-                background: "radial-gradient(circle, rgba(217,70,239,0.18) 0%, transparent 65%)",
+                background: "radial-gradient(circle, rgba(16,185,129,0.22) 0%, transparent 65%)", // Green (Landing)
                 animation: "authOrb3 11s ease-in-out infinite",
               }} />
             </div>
 
-            {/* Central content */}
-            <div style={{
-              position: "relative", zIndex: 1,
-              display: "flex", flexDirection: "column",
-              alignItems: "center", justifyContent: "center",
-              height: "100%", padding: "40px 28px", gap: "24px",
-              fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-            }}>
-              {/* Logo mark — real Neo logo with glowing radiance */}
-              <div style={{
-                width: "84px", height: "84px",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                filter: "drop-shadow(0 0 24px rgba(168,85,247,0.75))",
-                animation: "authLogo 3.5s ease-in-out infinite",
-              }}>
-                <img
-                  src={purpleLogo}
-                  alt="Neo Cash AI"
-                  style={{ width: "84px", height: "84px", objectFit: "contain" }}
-                />
-              </div>
-
-              <div style={{ textAlign: "center" }}>
-                <div style={{
-                  fontSize: "1.65rem",
-                  fontWeight: 800,
-                  letterSpacing: "-0.03em",
-                  lineHeight: 1.2,
-                  background: "linear-gradient(180deg, #FFFFFF 20%, #E9D5FF 100%)",
-                  WebkitBackgroundClip: "text",
-                  WebkitTextFillColor: "transparent",
-                  fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-                }}>
-                  Neo Cash AI
-                </div>
-                <div style={{
-                  fontSize: "0.82rem",
-                  color: "rgba(255,255,255,0.62)",
-                  marginTop: "6px",
-                  lineHeight: 1.45,
-                  fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-                }}>
-                  Next-Gen Campus Payments & AI Financial Intelligence
-                </div>
-              </div>
-
-              {/* Floating fintech showcase cards */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px", width: "100%", maxWidth: "268px" }}>
-                {/* Card 1: Fee Payments */}
-                <div
-                  className="auth-feature-card"
-                  style={{
-                    background: "linear-gradient(135deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.03) 100%)",
-                    backdropFilter: "blur(16px)",
-                    border: "1px solid rgba(255,255,255,0.12)",
-                    borderRadius: "14px",
-                    padding: "11px 14px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "12px",
-                    boxShadow: "0 8px 24px -4px rgba(0,0,0,0.4)",
-                    animation: "authCard1 0.5s ease 0s both",
-                    transition: "all 0.25s ease",
-                  }}
-                >
-                  <div style={{
-                    width: "36px", height: "36px", borderRadius: "10px",
-                    background: "linear-gradient(135deg, rgba(124,58,237,0.35) 0%, rgba(139,92,246,0.15) 100%)",
-                    border: "1px solid rgba(139,92,246,0.4)",
-                    display: "grid", placeItems: "center", flexShrink: 0,
-                  }}>
-                    <CreditCard style={{ width: "18px", height: "18px", color: "#C4B5FD" }} />
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{
-                      fontSize: "0.66rem",
-                      fontWeight: 700,
-                      letterSpacing: "0.06em",
-                      textTransform: "uppercase",
-                      color: "rgba(255,255,255,0.48)",
-                      fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-                    }}>
-                      Fee Payments
-                    </div>
-                    <div style={{
-                      fontSize: "0.84rem",
-                      fontWeight: 600,
-                      color: "#FFFFFF",
-                      letterSpacing: "-0.01em",
-                      marginTop: "1px",
-                      fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-                    }}>
-                      Instant & Zero-Fee
-                    </div>
-                  </div>
-                  <span style={{
-                    fontSize: "0.62rem",
-                    fontWeight: 700,
-                    letterSpacing: "0.05em",
-                    color: "#C4B5FD",
-                    background: "rgba(124,58,237,0.25)",
-                    border: "1px solid rgba(139,92,246,0.35)",
-                    padding: "2px 7px",
-                    borderRadius: "999px",
-                  }}>
-                    INSTANT
-                  </span>
-                </div>
-
-                {/* Card 2: Campus Wallet */}
-                <div
-                  className="auth-feature-card"
-                  style={{
-                    background: "linear-gradient(135deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.03) 100%)",
-                    backdropFilter: "blur(16px)",
-                    border: "1px solid rgba(255,255,255,0.12)",
-                    borderRadius: "14px",
-                    padding: "11px 14px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "12px",
-                    boxShadow: "0 8px 24px -4px rgba(0,0,0,0.4)",
-                    animation: "authCard2 0.5s ease 0.1s both",
-                    transition: "all 0.25s ease",
-                  }}
-                >
-                  <div style={{
-                    width: "36px", height: "36px", borderRadius: "10px",
-                    background: "linear-gradient(135deg, rgba(16,185,129,0.3) 0%, rgba(5,150,105,0.15) 100%)",
-                    border: "1px solid rgba(16,185,129,0.4)",
-                    display: "grid", placeItems: "center", flexShrink: 0,
-                  }}>
-                    <Wallet style={{ width: "18px", height: "18px", color: "#6EE7B7" }} />
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{
-                      fontSize: "0.66rem",
-                      fontWeight: 700,
-                      letterSpacing: "0.06em",
-                      textTransform: "uppercase",
-                      color: "rgba(255,255,255,0.48)",
-                      fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-                    }}>
-                      Neo Wallet
-                    </div>
-                    <div style={{
-                      fontSize: "0.84rem",
-                      fontWeight: 600,
-                      color: "#FFFFFF",
-                      letterSpacing: "-0.01em",
-                      marginTop: "1px",
-                      fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-                    }}>
-                      ৳12,450 Available
-                    </div>
-                  </div>
-                  <span style={{
-                    fontSize: "0.62rem",
-                    fontWeight: 700,
-                    letterSpacing: "0.05em",
-                    color: "#6EE7B7",
-                    background: "rgba(16,185,129,0.22)",
-                    border: "1px solid rgba(16,185,129,0.35)",
-                    padding: "2px 7px",
-                    borderRadius: "999px",
-                  }}>
-                    ACTIVE
-                  </span>
-                </div>
-
-                {/* Card 3: AI Intelligence */}
-                <div
-                  className="auth-feature-card"
-                  style={{
-                    background: "linear-gradient(135deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.03) 100%)",
-                    backdropFilter: "blur(16px)",
-                    border: "1px solid rgba(255,255,255,0.12)",
-                    borderRadius: "14px",
-                    padding: "11px 14px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "12px",
-                    boxShadow: "0 8px 24px -4px rgba(0,0,0,0.4)",
-                    animation: "authCard3 0.5s ease 0.2s both",
-                    transition: "all 0.25s ease",
-                  }}
-                >
-                  <div style={{
-                    width: "36px", height: "36px", borderRadius: "10px",
-                    background: "linear-gradient(135deg, rgba(245,158,11,0.3) 0%, rgba(217,119,6,0.15) 100%)",
-                    border: "1px solid rgba(245,158,11,0.4)",
-                    display: "grid", placeItems: "center", flexShrink: 0,
-                  }}>
-                    <Sparkles style={{ width: "18px", height: "18px", color: "#FCD34D" }} />
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{
-                      fontSize: "0.66rem",
-                      fontWeight: 700,
-                      letterSpacing: "0.06em",
-                      textTransform: "uppercase",
-                      color: "rgba(255,255,255,0.48)",
-                      fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-                    }}>
-                      AI Analytics
-                    </div>
-                    <div style={{
-                      fontSize: "0.84rem",
-                      fontWeight: 600,
-                      color: "#FFFFFF",
-                      letterSpacing: "-0.01em",
-                      marginTop: "1px",
-                      fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-                    }}>
-                      Real-time Insights
-                    </div>
-                  </div>
-                  <span style={{
-                    fontSize: "0.62rem",
-                    fontWeight: 700,
-                    letterSpacing: "0.05em",
-                    color: "#FCD34D",
-                    background: "rgba(245,158,11,0.22)",
-                    border: "1px solid rgba(245,158,11,0.35)",
-                    padding: "2px 7px",
-                    borderRadius: "999px",
-                  }}>
-                    AI 2.0
-                  </span>
-                </div>
-              </div>
-
-              {/* Bottom security badge */}
-              <div style={{
-                display: "flex", alignItems: "center", gap: "8px",
-                background: "rgba(255,255,255,0.06)",
-                border: "1px solid rgba(255,255,255,0.12)",
-                borderRadius: "999px", padding: "7px 16px",
-                fontSize: "0.74rem", color: "rgba(255,255,255,0.72)",
-                fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-                backdropFilter: "blur(12px)",
-              }}>
-                <ShieldCheck style={{ width: "14px", height: "14px", color: "#34D399", flexShrink: 0 }} />
-                <span>256-Bit Bank-Grade Encryption</span>
-              </div>
-            </div>
+            {/* Central content with Physics-based Bouncing Logos */}
+            <BouncingLogos />
 
             <style>{`
-              @keyframes authOrb1 { 0%,100%{transform:translate(0,0) scale(1)} 50%{transform:translate(18px,-18px) scale(1.1)} }
-              @keyframes authOrb2 { 0%,100%{transform:translate(0,0) scale(1)} 50%{transform:translate(-14px,14px) scale(1.05)} }
-              @keyframes authOrb3 { 0%,100%{transform:translate(0,0)} 33%{transform:translate(8px,-8px)} 66%{transform:translate(-8px,4px)} }
-              @keyframes authLogo { 0%,100%{transform:scale(1);filter:drop-shadow(0 0 20px rgba(168,85,247,0.7))} 50%{transform:scale(1.05);filter:drop-shadow(0 0 34px rgba(168,85,247,0.95))} }
-              @keyframes authCard1 { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
-              @keyframes authCard2 { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
-              @keyframes authCard3 { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
               .auth-feature-card:hover {
                 transform: translateY(-2px);
                 border-color: rgba(255,255,255,0.24) !important;
@@ -628,10 +515,10 @@ export function LoginModal({
                 actionLabel="Enable Fingerprint Login"
                 cancelLabel="Skip for Now"
                 onScan={handleSignupEnroll}
-                onCancel={() => setSignupStage("verify")}
+                onCancel={() => void finishLogin()}
                 status={status}
                 busy={busy}
-                secondary={{ label: "Skip for Now", onClick: () => setSignupStage("verify") }}
+                secondary={{ label: "Skip for Now", onClick: () => void finishLogin() }}
               />
             ) : signupStage === "verify" ? (
               <StudentVerificationFlow

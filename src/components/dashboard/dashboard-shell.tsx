@@ -41,7 +41,6 @@ function studentNav(): NavItem[] {
   return [
     { id: "overview",     label: "Home",         icon: <LayoutDashboard size={20} /> },
     { id: "fees",         label: "Fees & Dues",  icon: <CreditCard size={20} /> },
-    { id: "wallet",       label: "Wallet",       icon: <Wallet size={20} /> },
     { id: "transactions", label: "History",      icon: <FileText size={20} /> },
     { id: "donation",     label: "Donate",       icon: <HeartHandshake size={20} /> },
   ];
@@ -87,6 +86,27 @@ const ROLE_TEXT: { [key: string]: string } = {
 };
 
 /* ─────────── component ──────────────────────────────────────────── */
+function ThemedNeoLogo({ size = "32px", color = "var(--theme-color-900)", className = "" }: { size?: string, color?: string, className?: string }) {
+  return (
+    <div className={className} style={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
+      <img src={purpleLogo} alt="Neo Cash" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+      <div style={{
+        position: "absolute",
+        top: 0, left: 0, right: 0, bottom: 0,
+        backgroundColor: color,
+        mixBlendMode: "color",
+        maskImage: `url(${purpleLogo})`,
+        WebkitMaskImage: `url(${purpleLogo})`,
+        maskSize: "contain",
+        WebkitMaskSize: "contain",
+        maskRepeat: "no-repeat",
+        WebkitMaskRepeat: "no-repeat",
+        maskPosition: "center",
+        WebkitMaskPosition: "center",
+      }} />
+    </div>
+  );
+}
 export function DashboardShell({
   onSignOut,
   onStudentOnboardingComplete,
@@ -291,7 +311,7 @@ export function DashboardShell({
             borderBottom: "1px solid rgba(0,0,0,0.06)",
             flexShrink: 0,
           }}>
-            <img src={purpleLogo} alt="Neo Cash" style={{ width: "32px", height: "32px", objectFit: "contain", flexShrink: 0 }} />
+            <ThemedNeoLogo size="32px" color={ROLE_TEXT[store.role] || "var(--theme-color-900)"} />
             {sidebarExpanded && (
               <div>
                 <div style={{ fontWeight: 800, fontSize: "1rem", color: "#1C140E", lineHeight: 1.1 }}>Neo Cash</div>
@@ -416,7 +436,7 @@ export function DashboardShell({
             boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
           }}>
             {/* Mobile logo (hidden on desktop) */}
-            <img src={purpleLogo} alt="Neo Cash" className="mobile-only-logo" style={{ height: "28px", width: "28px", objectFit: "contain", flexShrink: 0 }} />
+            <ThemedNeoLogo className="mobile-only-logo" size="28px" color={ROLE_TEXT[store.role] || "var(--theme-color-900)"} />
 
             {/* Page title */}
             <div style={{ flex: 1, display: "flex", alignItems: "center", gap: "6px" }}>
@@ -574,23 +594,7 @@ export function DashboardShell({
               </div>
             </div>
 
-            {/* Wallet card for students */}
-            {store.role === "student" && (
-              <div style={{
-                margin: "12px 16px",
-                background: "linear-gradient(135deg, var(--theme-color-500) 0%, var(--theme-color-900) 100%)",
-                borderRadius: "14px", padding: "14px 16px",
-                display: "flex", alignItems: "center", justifyContent: "space-between",
-              }}>
-                <div>
-                  <div style={{ color: "rgba(255,255,255,0.75)", fontSize: "0.68rem", fontWeight: 700, textTransform: "uppercase" }}>Neo Wallet</div>
-                  <div style={{ color: "#FFF", fontSize: "1.5rem", fontWeight: 800, letterSpacing: "-0.02em", marginTop: "2px" }}>
-                    ৳{(store.balances?.walletBalance ?? 0).toLocaleString("en-BD")}
-                  </div>
-                </div>
-                <Wallet size={28} color="rgba(255,255,255,0.45)" />
-              </div>
-            )}
+            {/* Removed wallet card */}
 
             {/* Menu items */}
             <div style={{ padding: "4px 8px" }}>

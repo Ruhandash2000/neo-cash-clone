@@ -1,4 +1,4 @@
-import { Transaction, useNeoStore } from "@/lib/neo-cash-store";
+ï»¿import { Transaction, useNeoStore } from "@/lib/neo-cash-store";
 import { Printer, X, ShieldCheck, Download } from "lucide-react";
 import purpleLogo from "@/assets/neo-purple-logo.png";
 import { generatePaymentReceipt } from "@/lib/receipt-generator";
@@ -18,8 +18,8 @@ export function ReceiptModal({
       receiptNumber:  transaction.receiptNumber ?? "N/A",
       transactionId:  transaction.id ?? "N/A",
       studentName:    store.currentSessionUser?.fullName ?? store.studentProfile.name ?? "Student",
-      studentId:      store.currentSessionUser?.id ?? "—",
-      institution:    store.currentSessionUser?.institutionName ?? store.studentProfile.institution ?? "—",
+      studentId:      store.currentSessionUser?.id ?? "â€”",
+      institution:    store.currentSessionUser?.institutionName ?? store.studentProfile.institution ?? "â€”",
       paymentFor:     transaction.title ?? "Payment",
       amount:         transaction.amount ?? 0,
       method:         transaction.method ?? "Online",

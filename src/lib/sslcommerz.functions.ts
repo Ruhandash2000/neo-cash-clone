@@ -35,7 +35,7 @@ function makeTranId(prefix: string) {
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-export type PaymentPurpose = "wallet_topup" | "fee_payment";
+export type PaymentPurpose = "fee_payment";
 
 export interface InitiatePaymentInput {
   purpose:       PaymentPurpose;
@@ -77,7 +77,7 @@ export const initiatePayment = createServerFn({ method: "POST" })
       .eq("id", context.userId)
       .single();
 
-    const tranId = makeTranId(data.purpose === "wallet_topup" ? "WLT" : "FEE");
+    const tranId = makeTranId("FEE");
 
     // Store session in DB before calling SSLCommerz
     await db.from("sslcommerz_sessions").insert({
@@ -116,9 +116,7 @@ export const initiatePayment = createServerFn({ method: "POST" })
       ship_city:         "Dhaka",
       ship_country:      "Bangladesh",
       // Product
-      product_name:      data.purpose === "wallet_topup"
-        ? "Neo Cash Wallet Top-Up"
-        : (data.feeTitle ?? "College Fee Payment"),
+      product_name:      (data.feeTitle ?? "College Fee Payment"),
       product_category:  "EdTech",
       product_profile:   "non-physical-goods",
       // Metadata for IPN reconciliation

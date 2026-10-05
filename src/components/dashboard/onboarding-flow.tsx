@@ -186,7 +186,7 @@ export function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
               NEO CASH AI • INSTITUTIONAL IDENTITY VERIFICATION
             </span>
             <span style={{ fontSize: "0.82rem", fontWeight: 700, color: "#66564A", background: "var(--theme-color-50)", padding: "4px 12px", borderRadius: "999px", border: "1px solid rgba(196, 154, 108, 0.3)" }}>
-              Step {step} of 7
+              Step {step} of 6
             </span>
           </div>
 
@@ -195,9 +195,9 @@ export function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
             {step === 2 && "Institutional Identity Gateway"}
             {step === 3 && "Verified Institutional Identity"}
             {step === 4 && "Verified Student Profile Setup"}
-            {step === 5 && "Automatic Wallet Creation"}
-            {step === 6 && "Link Payment Methods"}
-            {step === 7 && "Account Ready!"}
+            
+            {step === 5 && "Link Payment Methods"}
+            {step === 6 && "Account Ready!"}
           </h2>
 
           <p style={{ margin: 0, fontSize: "0.88rem", color: "#66564A" }}>
@@ -205,14 +205,14 @@ export function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
             {step === 2 && "Authenticate your student credentials via official identity server."}
             {step === 3 && "Verified academic records returned from institutional database."}
             {step === 4 && "Complete your personal profile details. Verified records remain locked."}
-            {step === 5 && "Provisioning your secure Neo Cash student digital wallet."}
-            {step === 6 && "Connect mobile banking or cards for fast fee payments."}
-            {step === 7 && "Your institutional fintech account is fully verified and active."}
+            
+            {step === 5 && "Connect mobile banking or cards for fast fee payments."}
+            {step === 6 && "Your institutional fintech account is fully verified and active."}
           </p>
 
           {/* Stepper Dots */}
           <div style={{ display: "flex", gap: "8px", marginTop: "18px" }}>
-            {[1, 2, 3, 4, 5, 6, 7].map((s) => (
+            {[1, 2, 3, 4, 5, 6].map((s) => (
               <div
                 key={s}
                 style={{
@@ -507,7 +507,7 @@ export function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
                 ← Back to Verified Data
               </button>
               <button type="button" className="auth-primary" onClick={handleProfileComplete} style={{ width: "auto" }}>
-                Complete Profile & Create Wallet <ArrowRight size={16} />
+                Complete Profile <ArrowRight size={16} />
               </button>
             </div>
           </div>
@@ -552,98 +552,14 @@ export function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
             </div>
 
             <button type="button" className="auth-primary" onClick={() => setStep(6)} style={{ width: "auto", padding: "12px 28px" }}>
-              Configure Payment Methods <ArrowRight size={16} />
+              Finalize Setup <ArrowRight size={16} />
             </button>
           </div>
         )}
 
-        {/* STEP 6: PAYMENT METHODS CONFIGURATION */}
+
+        {/* STEP 6: SUCCESS STATE */}
         {step === 6 && (
-          <div>
-            <p style={{ fontSize: "0.88rem", color: "#66564A", marginBottom: "20px" }}>
-              Link mobile banking accounts or debit cards for 1-click tuition fee settlement.
-            </p>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginBottom: "28px" }}>
-              {paymentMethods.map((pm) => (
-                <div
-                  key={pm.id}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: "14px 18px",
-                    background: pm.status === "Connected" ? "rgba(4, 120, 87, 0.06)" : "#FFFFFF",
-                    border: `1px solid ${pm.status === "Connected" ? "rgba(4, 120, 87, 0.3)" : "rgba(196, 154, 108, 0.3)"}`,
-                    borderRadius: "14px",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
-                    <span style={{ fontSize: "1.8rem" }}>{pm.icon}</span>
-                    <div>
-                      <h5 style={{ margin: 0, fontSize: "0.98rem", fontWeight: 700, color: "#241A14" }}>{pm.name}</h5>
-                      <p style={{ margin: "2px 0 0", fontSize: "0.8rem", color: "#66564A" }}>{pm.account}</p>
-                    </div>
-                  </div>
-
-                  <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                    <span
-                      style={{
-                        fontSize: "0.75rem",
-                        fontWeight: 700,
-                        padding: "4px 10px",
-                        borderRadius: "999px",
-                        background:
-                          pm.status === "Connected"
-                            ? "rgba(4, 120, 87, 0.15)"
-                            : pm.status === "Available"
-                            ? "var(--theme-transparent)"
-                            : "rgba(140, 122, 106, 0.12)",
-                        color:
-                          pm.status === "Connected"
-                            ? "#047857"
-                            : pm.status === "Available"
-                            ? "var(--theme-color-900)"
-                            : "#8C7A6A",
-                      }}
-                    >
-                      {pm.status}
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={() => togglePaymentMethod(pm.id)}
-                      style={{
-                        border: "1px solid rgba(196, 154, 108, 0.4)",
-                        background: "var(--theme-color-50)",
-                        color: "#241A14",
-                        padding: "6px 14px",
-                        borderRadius: "8px",
-                        fontSize: "0.8rem",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                    >
-                      {pm.status === "Connected" ? "Disconnect" : "Connect"}
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <button type="button" className="auth-inline-link" onClick={() => setStep(5)}>
-                ← Back to Wallet Status
-              </button>
-              <button type="button" className="auth-primary" onClick={() => setStep(7)} style={{ width: "auto" }}>
-                Finalize Setup <ArrowRight size={16} />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 7: SUCCESS STATE */}
-        {step === 7 && (
           <div style={{ textAlign: "center", padding: "16px 0" }}>
             <div style={{ width: "72px", height: "72px", background: "rgba(211, 84, 0, 0.1)", borderRadius: "50%", display: "grid", placeItems: "center", margin: "0 auto 16px", border: "2px solid var(--theme-color-900)" }}>
               <Sparkles size={36} style={{ color: "var(--theme-color-900)" }} />
@@ -653,7 +569,7 @@ export function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
               Your Neo Cash account is ready.
             </h3>
             <p style={{ fontSize: "0.92rem", color: "#66564A", margin: "0 0 24px", maxWidth: "480px", marginInline: "auto" }}>
-              Institutional identity verification complete. Your digital wallet and payment methods are active.
+              Institutional identity verification complete. Your payment methods are active.
             </p>
 
             {/* Summary Confirmation Card */}

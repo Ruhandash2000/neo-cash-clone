@@ -451,10 +451,11 @@ export function IdentityVerificationPanel({ institution, userEmail, onVerified, 
 
           {/* ── Option C — OAuth SSO */}
           <div
+            onClick={() => { window.location.href = "/institution-setup"; }}
             style={{
               ...card,
-              opacity: isDemoInstitution ? 0.6 : 1,
-              cursor: isDemoInstitution ? "not-allowed" : "pointer",
+              opacity: 1,
+              cursor: "pointer",
             }}
           >
             <div style={{ display: "flex", alignItems: "flex-start", gap: "14px" }}>

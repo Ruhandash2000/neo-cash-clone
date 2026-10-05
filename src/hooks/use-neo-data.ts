@@ -22,8 +22,6 @@ import {
   profileQueries,
   profileMutations,
   institutionQueries,
-  walletQueries,
-  walletMutations,
   feeQueries,
   feeMutations,
   transactionQueries,
@@ -43,8 +41,7 @@ import {
   importLogQueries,
   subscribeToNotifications,
   subscribeToFees,
-  subscribeToWallet,
-  subscribeToPartialApplications,
+    subscribeToPartialApplications,
 } from '@/lib/db';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -95,19 +92,6 @@ export function useInstitution(id: string) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// WALLET
-// ─────────────────────────────────────────────────────────────────────────────
-export function useMyWallet() {
-  return useQuery(walletQueries.mine());
-}
-
-export function useEnsureWallet() {
-  return useMutation({
-    mutationFn: (institutionId: string) => walletMutations.ensureWallet(institutionId),
-  });
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // FEES
 // ─────────────────────────────────────────────────────────────────────────────
 export function useMyFees() {
@@ -125,8 +109,7 @@ export function usePayFeeFromWallet() {
       feeMutations.payFromWallet(feeId, amount),
     onSuccess: (data) => {
       void qc.invalidateQueries({ queryKey: ['fees'] });
-      void qc.invalidateQueries({ queryKey: ['wallet'] });
-      void qc.invalidateQueries({ queryKey: ['transactions'] });
+            void qc.invalidateQueries({ queryKey: ['transactions'] });
       toast.success(`Payment successful! Receipt: ${data.receipt_number}`);
     },
     onError: (err: Error) => toast.error(err.message),
@@ -283,10 +266,7 @@ export function useRealtimeSubscriptions(userId: string | null) {
       void qc.invalidateQueries({ queryKey: ['fees'] });
     });
 
-    const walletChannel = subscribeToWallet(userId, () => {
-      void qc.invalidateQueries({ queryKey: ['wallet'] });
-    });
-
+    
     const appsChannel   = subscribeToPartialApplications(userId, () => {
       void qc.invalidateQueries({ queryKey: ['partial-applications'] });
     });
@@ -294,8 +274,7 @@ export function useRealtimeSubscriptions(userId: string | null) {
     return () => {
       void supabase.removeChannel(notifChannel);
       void supabase.removeChannel(feesChannel);
-      void supabase.removeChannel(walletChannel);
-      void supabase.removeChannel(appsChannel);
+            void supabase.removeChannel(appsChannel);
     };
   }, [userId, qc]);
 }
@@ -351,8 +330,7 @@ export function useDonate() {
       donationMutations.donate(amount, message),
     onSuccess: (data) => {
       void qc.invalidateQueries({ queryKey: ['donations'] });
-      void qc.invalidateQueries({ queryKey: ['wallet'] });
-      void qc.invalidateQueries({ queryKey: ['leaderboard'] });
+            void qc.invalidateQueries({ queryKey: ['leaderboard'] });
       void qc.invalidateQueries({ queryKey: ['transactions'] });
       toast.success(`Donated! +${data.points_awarded} Impact Points earned 🎉`, {
         description: `Receipt: ${data.receipt}`,

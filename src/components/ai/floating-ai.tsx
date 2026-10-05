@@ -269,15 +269,16 @@ export function FloatingAI() {
           right: "16px",
           left: "auto",
           zIndex: 999,
-          width: "56px",
-          height: "56px",
-          background: "transparent",
-          border: "none",
+          width: "60px",
+          height: "60px",
+          background: "var(--card)",
+          border: "2.5px solid var(--theme-color-900)",
+          borderRadius: "50%",
           cursor: isOpen ? "default" : "pointer",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          boxShadow: "none",
+          boxShadow: "0 4px 16px rgba(0, 0, 0, 0.15)",
           
           // Smooth bidirectional transform out of the way when open
           opacity: isOpen ? 0 : 1,
@@ -291,13 +292,15 @@ export function FloatingAI() {
         onMouseEnter={(e) => {
           if (isOpen) return;
           e.currentTarget.style.transform = "scale(1.08) translateY(0)";
+          e.currentTarget.style.boxShadow = "0 8px 24px rgba(0, 0, 0, 0.2)";
         }}
         onMouseLeave={(e) => {
           if (isOpen) return;
           e.currentTarget.style.transform = "scale(1) translateY(0)";
+          e.currentTarget.style.boxShadow = "0 4px 16px rgba(0, 0, 0, 0.15)";
         }}
       >
-        <img src={chatBoxIcon} alt="AI" style={{ width: "48px", height: "48px", objectFit: "contain" }} />
+        <img src={chatBoxIcon} alt="AI" style={{ width: "42px", height: "42px", objectFit: "contain" }} />
         {/* Unread badge */}
         {!isOpen && unread > 0 && (
           <div style={{
@@ -329,13 +332,13 @@ export function FloatingAI() {
           background: "var(--theme-color-50)",
           
           // Animate in from the bottom right corner (where the button was)
-          maxHeight: isMinimized ? "56px" : "min(580px, 80vh)",
+          height: isMinimized ? "56px" : "min(680px, 85vh)",
           transformOrigin: "bottom right",
           opacity: isOpen ? 1 : 0,
           transform: isOpen ? "scale(1) translateY(0)" : "scale(0.85) translateY(30px)",
           pointerEvents: isOpen ? "auto" : "none",
           visibility: isOpen ? "visible" : "hidden",
-          transition: "all 0.35s cubic-bezier(0.16, 1, 0.3, 1), max-height 0.3s cubic-bezier(0.4,0,0.2,1)",
+          transition: "all 0.35s cubic-bezier(0.16, 1, 0.3, 1), height 0.3s cubic-bezier(0.4,0,0.2,1)",
         }}
       >
           {/* HEADER */}

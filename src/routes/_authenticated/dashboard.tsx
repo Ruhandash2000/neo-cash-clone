@@ -63,7 +63,7 @@ function Dashboard() {
     const handlePaymentReturn = async () => {
       if (search.payment === "success") {
         let paidAmount = Number(search.amount) || 0;
-        let sessionPurpose = search.purpose ?? (search.tran_id?.startsWith("WLT") ? "wallet_topup" : "fee_payment");
+        let sessionPurpose = search.purpose ?? "fee_payment";
         let feeId: string | null = search.fee_id ?? null;
 
         if (search.tran_id) {
@@ -87,7 +87,7 @@ function Dashboard() {
         if (search.tran_id?.startsWith("FEE")) {
           sessionPurpose = "fee_payment";
         } else if (search.tran_id?.startsWith("WLT")) {
-          sessionPurpose = "wallet_topup";
+          
         }
 
         // Update the local store based on what was paid
@@ -111,11 +111,8 @@ function Dashboard() {
             duration: 6000,
           });
         } else {
-          // Wallet top-up
-          const topupAmt = paidAmount > 0 ? paidAmount : 500;
-          actions.topUpWallet(topupAmt, "SSLCommerz");
-
-          toast.success(`Wallet topped up successfully! · ৳${topupAmt.toLocaleString("en-BD")} 🎉`, {
+          // Fallback if not fee payment
+          toast.success(`Payment confirmed!`, {
             description: search.tran_id ? `Ref: ${search.tran_id}` : undefined,
             duration: 6000,
           });

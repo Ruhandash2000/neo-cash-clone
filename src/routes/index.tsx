@@ -289,7 +289,7 @@ function NeoCashless() {
       </div>
 
       {/* Feature Sections & Auth Modal */}
-      <HomeSections />
+      <HomeSections theme={active === 0 ? "purple" : "green"} />
       <LoginModal open={loginOpen} onClose={() => setLoginOpen(false)} initialView={authView} />
     </main>
   );

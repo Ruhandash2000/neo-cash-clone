@@ -31,7 +31,7 @@
 | ------- | ------ | -------------- | ------- | ----- |
 | Passkey / WebAuthn Biometric Auth | Implemented | `src/lib/webauthn.functions.ts`, `src/components/auth/biometric-panel.tsx` | Not Tested | SimpleWebAuthn browser + server |
 | Email/Password Login | Implemented | `src/components/auth/login-modal.tsx` | Not Tested | Supabase Auth |
-| Google OAuth SSO | Implemented | `src/components/auth/login-modal.tsx` | Not Tested | Via Supabase |
+| Google OAuth SSO | Implemented | `src/components/auth/login-modal.tsx`, `src/lib/neo-cash-store.ts` | Not Tested | Via Supabase. Dynamically generates unique profiles for unmatched users. |
 | Password Reset | Implemented | `src/routes/reset-password.tsx` | Not Tested | |
 | Institution Discovery & Verification | Implemented | `src/routes/institution-setup.tsx`, `src/lib/college-identity.functions.ts` | Not Tested | Search + verified badge |
 | Student Verification / Onboarding Flow | Implemented | `src/routes/verify-student.tsx`, `src/components/dashboard/onboarding-flow.tsx` | Not Tested | Multi-step onboarding |
@@ -500,6 +500,14 @@ neo-cash-clone/
 
 ## 18. Recent Changes
 
+### 2026-10-05
+- **Wallet System Removal:**
+  - Removed all wallet-related UI components, state properties, API mutations, and analytics logic across `dashboard-shell.tsx`, `admin-panel.tsx`, `neo-cash-store.ts`, `admin-analytics-dashboard.tsx`, `fee-payment-modal.tsx`, `student-panel.tsx`, and `use-neo-data.ts`.
+- **Global UI/UX Typography Fixes:**
+  - Corrected `body` tag in `styles.css` assigning `font-family: var(--font-display)` (a cursive display font) which forced all paragraph text to render in cursive.
+  - Reverted form textareas, submit buttons, footer text, and authentication modals back to the highly readable standard body font (`var(--font-body)`).
+  - Improved contrast in `.feature-item` text (titles and paragraphs) so it reads clearly against pastel background gradients instead of blending in.
+
 ### 2026-10-04
 - Fixed Student Panel UI/UX Issues:
   - Removed generic styling and aligned with Autumn Palette.
@@ -520,6 +528,12 @@ neo-cash-clone/
 - **Color Palettes (Theme Switcher):** Introduced dynamic CSS variables (`--theme-color-900`, `--theme-color-500`, etc.) and defined 4 specific themes in `styles.css`: Sunset Vibes (default), Ocean Breeze, Nature Tones, and Royal Purple. Created `<ThemePaletteSelector />` and placed it in the navbar to let users switch themes on the fly. Replaced hardcoded primary colors (`#D35400`, `#FF8C42`) across the app with these new variables.
 - Created comprehensive `AGENTS.md` with permanent project rules and agent configuration.
 - Created comprehensive `MEMORY.md` with current project state from full codebase inspection.
+- Fixed UTF-8 encoding corruption in `receipt-modal.tsx` to restore build process.
+- Restored functionality and visibility of the "Linked Banking Funds" and "Digital Wallet" UI in `student-panel.tsx`.
+- Extended vanishing scroll effect in `styles.css` to support `.hero--green` alongside `.hero--purple`.
+- Replaced the landing page FAQ illustration with a new user-provided image.
+- Re-engineered the Neo logo in `dashboard-shell.tsx` into a `ThemedNeoLogo` component that uses CSS masking and mix-blend-mode to dynamically recolor the primary logo asset based on the active theme/role, adapting seamlessly across Light and Dark modes.
+- Unified the `login-modal.tsx` side panel artwork to seamlessly represent all three primary project themes simultaneously (Burnt Orange, Deep Purple, and Lime Green animated orbs), aligning the login screen aesthetics with both the landing pages and the dashboard.
 
 ---
 

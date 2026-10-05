@@ -104,17 +104,7 @@ export async function handleIPNValidation(
 
   let txnId: string | null = null;
 
-  if (purpose === "wallet_topup") {
-    const { data } = await db.rpc("credit_wallet_after_payment", {
-      p_user_id:        userId,
-      p_institution_id: institutionId,
-      p_amount:         storeAmount || amount,
-      p_tran_id:        tran_id,
-      p_val_id:         val_id,
-      p_card_type:      cardType,
-    });
-    txnId = data;
-  } else if (purpose === "fee_payment" && feeId) {
+  if (purpose === "fee_payment" && feeId) {
     const { data } = await db.rpc("pay_fee_from_gateway", {
       p_user_id:        userId,
       p_fee_id:         feeId,
@@ -146,10 +136,8 @@ export async function handleIPNValidation(
   await db.from("notifications").insert({
     user_id:        userId,
     institution_id: institutionId,
-    title:          purpose === "wallet_topup" ? "Wallet Topped Up" : "Fee Payment Confirmed",
-    message:        purpose === "wallet_topup"
-      ? `৳${amount.toLocaleString()} added to your Neo Cash wallet via ${cardType}.`
-      : `Your fee payment of ৳${amount.toLocaleString()} was successful (Ref: ${tran_id}).`,
+    title:          "Fee Payment Confirmed",
+    message:        `Your fee payment of ৳${amount.toLocaleString()} was successful (Ref: ${tran_id}).`,
     type:         "payment",
     is_read:      false,
     event_type:   "payment_success",

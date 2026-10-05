@@ -76,8 +76,7 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
   const [verifying, setVerifying] = useState(false);
   const [result, setResult] = useState<SignatureVerificationResult | null>(null);
 
-  const idRef = useRef<HTMLInputElement>(null);
-  const appRef = useRef<HTMLInputElement>(null);
+
 
   // ── Upload handler ──────────────────────────────────────────────────────────
   const handleFileSelect = async (
@@ -155,15 +154,14 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
 
   // ── Upload box component ────────────────────────────────────────────────────
   const UploadBox = ({
-    label, hint, docType, state, inputRef,
+    label, hint, docType, state,
   }: {
     label: string;
     hint: string;
     docType: "id_card" | "application_form";
     state: DocState;
-    inputRef: React.RefObject<HTMLInputElement | null>;
   }) => (
-    <div style={{
+    <label style={{
       flex: 1, minWidth: 0,
       border: state.uploaded
         ? "2px solid rgba(4, 120, 87, 0.5)"
@@ -175,11 +173,9 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
       background: state.uploaded ? "rgba(4, 120, 87, 0.04)" : "var(--theme-color-50)",
       cursor: "pointer",
       transition: "all 0.2s",
-    }}
-    onClick={() => inputRef.current?.click()}
-    >
+      display: "block",
+    }}>
       <input
-        ref={inputRef}
         type="file"
         accept="image/*"
         style={{ display: "none" }}
@@ -240,7 +236,7 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
           <span style={{ fontSize: "0.75rem", color: "#8C7A6A" }}>Click to upload</span></>
         )}
       </div>
-    </div>
+    </label>
   );
 
   // ── Result display ──────────────────────────────────────────────────────────
@@ -379,14 +375,12 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
           hint="Photo of your signed application form"
           docType="application_form"
           state={appForm}
-          inputRef={appRef}
         />
         <UploadBox
           label="National ID / Student ID Card"
           hint="Photo of your ID card (front & back)"
           docType="id_card"
           state={idCard}
-          inputRef={idRef}
         />
       </div>
 
