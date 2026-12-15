@@ -6,12 +6,7 @@
 CREATE TABLE IF NOT EXISTS public.notifications (
   id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id      uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  type         text NOT NULL CHECK (type IN (
-    'payment_success', 'payment_failed', 'fee_due', 'fee_overdue',
-    'partial_approved', 'partial_rejected', 'partial_pending',
-    'wallet_topup', 'signature_verified', 'signature_rejected',
-    'admin_message', 'system'
-  )),
+  type         text NOT NULL DEFAULT 'system',
   title        text NOT NULL,
   body         text NOT NULL,
   icon         text DEFAULT '🔔',
@@ -22,6 +17,14 @@ CREATE TABLE IF NOT EXISTS public.notifications (
   read_at      timestamptz,
   created_at   timestamptz DEFAULT now()
 );
+
+ALTER TABLE public.notifications
+  ADD COLUMN IF NOT EXISTS type         text DEFAULT 'system',
+  ADD COLUMN IF NOT EXISTS icon         text DEFAULT '🔔',
+  ADD COLUMN IF NOT EXISTS action_url   text,
+  ADD COLUMN IF NOT EXISTS entity_type  text,
+  ADD COLUMN IF NOT EXISTS entity_id    uuid,
+  ADD COLUMN IF NOT EXISTS read_at      timestamptz;
 
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 

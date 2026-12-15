@@ -30,7 +30,11 @@ const STATUS_ICONS: Record<StatusType, React.ReactNode> = {
   failed: <XCircle size={13} />,
 };
 
-export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, customLabel, className = "" }) => {
+export const StatusBadge: React.FC<StatusBadgeProps> = ({
+  status,
+  customLabel,
+  className = "",
+}) => {
   const config = STATUS_CONFIG[status] || STATUS_CONFIG.due;
   const icon = STATUS_ICONS[status] || <Clock size={13} />;
 

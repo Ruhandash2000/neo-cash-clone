@@ -48,6 +48,88 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      const url = new URL(request.url);
+      if (request.method === "POST" && url.pathname.startsWith("/api/payment/")) {
+        const formData = await request.formData();
+        const body: Record<string, string> = {};
+        formData.forEach((value, key) => {
+          body[key] = value.toString();
+        });
+
+        if (url.pathname === "/api/payment/ipn") {
+          const { handleIPNValidation } = await import("./lib/sslcommerz-ipn.server");
+          const result = await handleIPNValidation(body);
+          if (result.settled) {
+            return new Response("OK", { status: 200 });
+          } else {
+            return new Response(result.error ?? "IPN Error", { status: 400 });
+          }
+        }
+
+        if (url.pathname === "/api/payment/success") {
+          const { handleIPNValidation } = await import("./lib/sslcommerz-ipn.server");
+          await handleIPNValidation(body).catch((err) => {
+            console.error("[Payment Success] Settlement error:", err);
+          });
+          const tranId = body["tran_id"] ?? "";
+          const purpose =
+            body["value_c"] || (tranId.startsWith("WLT") ? "wallet_topup" : "fee_payment");
+          const amount = body["currency_amount"] || body["amount"] || "";
+          const feeId = body["value_d"] ?? "";
+
+          const redirectParams = new URLSearchParams({
+            payment: "success",
+            tran_id: tranId,
+            purpose,
+          });
+          if (amount) redirectParams.set("amount", amount);
+          if (feeId) redirectParams.set("fee_id", feeId);
+
+          return Response.redirect(`${url.origin}/dashboard?${redirectParams.toString()}`, 303);
+        }
+
+        if (url.pathname === "/api/payment/fail") {
+          const { supabaseAdmin } = await import("./integrations/supabase/client.server");
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const db = supabaseAdmin as any;
+          const tranId = body["tran_id"] ?? "";
+          if (tranId) {
+            await db
+              .from("sslcommerz_sessions")
+              .update({
+                status: "failed",
+                ipn_raw: body,
+                ipn_received_at: new Date().toISOString(),
+              })
+              .eq("tran_id", tranId)
+              .catch(() => null);
+          }
+          return Response.redirect(`${url.origin}/dashboard?payment=failed&tran_id=${tranId}`, 303);
+        }
+
+        if (url.pathname === "/api/payment/cancel") {
+          const { supabaseAdmin } = await import("./integrations/supabase/client.server");
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const db = supabaseAdmin as any;
+          const tranId = body["tran_id"] ?? "";
+          if (tranId) {
+            await db
+              .from("sslcommerz_sessions")
+              .update({
+                status: "cancelled",
+                ipn_raw: body,
+                ipn_received_at: new Date().toISOString(),
+              })
+              .eq("tran_id", tranId)
+              .catch(() => null);
+          }
+          return Response.redirect(
+            `${url.origin}/dashboard?payment=cancelled&tran_id=${tranId}`,
+            303,
+          );
+        }
+      }
+
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);

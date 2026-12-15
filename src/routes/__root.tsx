@@ -12,7 +12,6 @@ import appCss from "../styles.css?url";
 import { PWAManager } from "@/components/pwa/pwa-manager";
 import { ThemeProvider } from "@/lib/theme-provider";
 
-
 /**
  * Fallback component rendered when a route is not found (404).
  */
@@ -58,6 +57,11 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
         <p className="mt-2 text-sm text-muted-foreground">
           Something went wrong on our end. You can try refreshing or head back home.
         </p>
+        <div className="mt-4 p-4 bg-red-100 text-red-900 rounded text-left overflow-auto text-xs whitespace-pre-wrap">
+          <strong>{error.message}</strong>
+          <br />
+          {error.stack}
+        </div>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
@@ -86,7 +90,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: "Neo Cashless" },
-      { name: "description", content: "Intelligent cashless financial ecosystem for educational institutions." },
+      {
+        name: "description",
+        content: "Intelligent cashless financial ecosystem for educational institutions.",
+      },
       { name: "author", content: "Neo Cashless" },
       // PWA
       { name: "theme-color", content: "var(--theme-color-900)" },
@@ -108,7 +115,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "manifest", href: "/manifest.json" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Lobster+Two:ital,wght@0,400;0,700;1,400;1,700&family=Nunito+Sans:wght@400;500;600;700&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Lobster+Two:ital,wght@0,400;0,700;1,400;1,700&family=Nunito+Sans:wght@400;500;600;700&display=swap",
+      },
       { rel: "icon", href: "/favicon.png", type: "image/png" },
       { rel: "apple-touch-icon", href: "/icon-192.jpg" },
     ],
@@ -146,4 +156,3 @@ function RootComponent() {
     </QueryClientProvider>
   );
 }
-

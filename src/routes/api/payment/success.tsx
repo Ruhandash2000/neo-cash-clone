@@ -12,17 +12,20 @@ function PaymentSuccessPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const tranId  = params.get("tran_id") ?? "";
-    const purpose = params.get("value_c") || params.get("purpose") || (tranId.startsWith("WLT") ? "wallet_topup" : "fee_payment");
-    const amount  = params.get("amount") || params.get("currency_amount") || "";
-    const feeId   = params.get("value_d") || params.get("fee_id") || "";
+    const tranId = params.get("tran_id") ?? "";
+    const purpose =
+      params.get("value_c") ||
+      params.get("purpose") ||
+      (tranId.startsWith("WLT") ? "wallet_topup" : "fee_payment");
+    const amount = params.get("amount") || params.get("currency_amount") || "";
+    const feeId = params.get("value_d") || params.get("fee_id") || "";
 
     const searchParams = new URLSearchParams();
     searchParams.set("payment", "success");
-    if (tranId)  searchParams.set("tran_id", tranId);
+    if (tranId) searchParams.set("tran_id", tranId);
     if (purpose) searchParams.set("purpose", purpose);
-    if (amount)  searchParams.set("amount", amount);
-    if (feeId)   searchParams.set("fee_id", feeId);
+    if (amount) searchParams.set("amount", amount);
+    if (feeId) searchParams.set("fee_id", feeId);
 
     const returnUrl = `/dashboard?${searchParams.toString()}`;
 
@@ -33,10 +36,10 @@ function PaymentSuccessPage() {
       amount?: string;
       fee_id?: string;
     } = { payment: "success" };
-    if (tranId)  searchObj.tran_id = tranId;
+    if (tranId) searchObj.tran_id = tranId;
     if (purpose) searchObj.purpose = purpose;
-    if (amount)  searchObj.amount = amount;
-    if (feeId)   searchObj.fee_id = feeId;
+    if (amount) searchObj.amount = amount;
+    if (feeId) searchObj.fee_id = feeId;
 
     const timer = setTimeout(() => {
       try {
@@ -51,47 +54,67 @@ function PaymentSuccessPage() {
     }, 400);
 
     return () => clearTimeout(timer);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleManualReturn = () => {
     const params = new URLSearchParams(window.location.search);
-    const tranId  = params.get("tran_id") ?? "";
-    const purpose = params.get("value_c") || params.get("purpose") || (tranId.startsWith("WLT") ? "wallet_topup" : "fee_payment");
-    const amount  = params.get("amount") || params.get("currency_amount") || "";
-    const feeId   = params.get("value_d") || params.get("fee_id") || "";
+    const tranId = params.get("tran_id") ?? "";
+    const purpose =
+      params.get("value_c") ||
+      params.get("purpose") ||
+      (tranId.startsWith("WLT") ? "wallet_topup" : "fee_payment");
+    const amount = params.get("amount") || params.get("currency_amount") || "";
+    const feeId = params.get("value_d") || params.get("fee_id") || "";
 
     const searchParams = new URLSearchParams();
     searchParams.set("payment", "success");
-    if (tranId)  searchParams.set("tran_id", tranId);
+    if (tranId) searchParams.set("tran_id", tranId);
     if (purpose) searchParams.set("purpose", purpose);
-    if (amount)  searchParams.set("amount", amount);
-    if (feeId)   searchParams.set("fee_id", feeId);
+    if (amount) searchParams.set("amount", amount);
+    if (feeId) searchParams.set("fee_id", feeId);
 
     window.location.href = `/dashboard?${searchParams.toString()}`;
   };
 
   return (
-    <div style={{
-      minHeight: "100dvh",
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      background: "linear-gradient(135deg, #0d0d1a 0%, #1a0a00 100%)",
-      fontFamily: "Inter, system-ui, sans-serif",
-      padding: "24px",
-      textAlign: "center",
-    }}>
-      <div style={{
-        width: "68px", height: "68px", borderRadius: "50%",
-        background: "rgba(5, 209, 148, 0.15)",
-        border: "3px solid #05D194",
-        display: "flex", alignItems: "center", justifyContent: "center",
-        marginBottom: "20px",
-        animation: "pulse-success 1s ease infinite",
-      }}>
-        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#05D194" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+    <div
+      style={{
+        minHeight: "100dvh",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "linear-gradient(135deg, #0d0d1a 0%, #1a0a00 100%)",
+        fontFamily: "Inter, system-ui, sans-serif",
+        padding: "24px",
+        textAlign: "center",
+      }}
+    >
+      <div
+        style={{
+          width: "68px",
+          height: "68px",
+          borderRadius: "50%",
+          background: "rgba(5, 209, 148, 0.15)",
+          border: "3px solid #05D194",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          marginBottom: "20px",
+          animation: "pulse-success 1s ease infinite",
+        }}
+      >
+        <svg
+          width="30"
+          height="30"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="#05D194"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
           <polyline points="20 6 9 17 4 12" />
         </svg>
       </div>

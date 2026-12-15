@@ -44,6 +44,7 @@ Neo Cash AI solves these challenges through a **3-Tiered Information Architectur
 ## 3. System Architecture & Core Technology Stack
 
 ### 3.1 Technology Stack
+
 - **Frontend Framework:** React 19, TypeScript, TanStack Start, TanStack Router.
 - **Build System & Runtime:** Vite, Rolldown, Nitro SSR.
 - **Styling & Design System:** Vanilla CSS + TailwindCSS (Autumn Palette Design System: `#D35400` Burnt Orange, `#FF8C42` Warm Amber, `#FFF7E6` Warm Ivory, `#241A14` High-Contrast Charcoal).
@@ -53,8 +54,9 @@ Neo Cash AI solves these challenges through a **3-Tiered Information Architectur
 ### 3.2 3-Tier Navigation Architecture
 
 #### Tier 1: Student Self-Service Portal
-- **Biometric Passkey Login:** WebAuthn passwordless authentication.
-- **Institution Search & Verification:** Verified institutional seal (`Dhaka City College • Verified 🏛️`).
+
+- **Authentication:** Supabase Auth providing Google OAuth SSO, Email/Password login, and WebAuthn Passkey biometrics.
+- **Institution Search & Verification:** Verified institutional seal (`Dhaka City College • Verified 🏛️`) with rigorous Student ID / Registration Number validation during onboarding.
 - **Multi-Gateway Digital Wallet:** Instantly top up or pay via bKash, Nagad, Rocket, or Visa/Mastercard debit cards.
 - **Fee Obligation Schedule:** Real-time visibility into tuition, lab, exam, library, and hostel dues.
 - **AI Signature Verification Hardship Application:** Upload Guardian NID & Signature document -> AI model computes similarity match score (e.g. 96%) -> Transmits application to Admin queue.
@@ -62,6 +64,7 @@ Neo Cash AI solves these challenges through a **3-Tiered Information Architectur
 - **Print-Ready Digital Receipts:** Instant modal with Reference ID, Receipt # (`REC-XXXXXX`), timestamp, and fee breakdown.
 
 #### Tier 2: Admin Operations Center
+
 - **Institutional Solvency Dashboard:** Real-time collection percentage (82.4%), total outstanding, overdue breakdown, and monthly trajectory charts.
 - **6-Dimension Student Directory:** Search across Name, Student ID, Email, Dept, Class/Year, Section, Semester, Fee Status, and Verification status. Includes manual student enrolment modal.
 - **Bulk Cohort Fee Assignment:** Assign fees to targeted departments and cohorts with safety confirmation modal.
@@ -71,6 +74,7 @@ Neo Cash AI solves these challenges through a **3-Tiered Information Architectur
 - **Automated Reminder Rule Engine:** Admin controls for `weekly`, `near_deadline`, `final_day`, and `missed_deadline` notification sweeps.
 
 #### Tier 3: Executive Head Command & Approval Center
+
 - **Executive Command Panel:** Solvency gauges, collection rates, and high-level institutional financial health overview tailored for executive authority.
 - **10-Point Approval Center:** Comprehensive dossier modal displaying:
   1. Student Identity & CGPA Standing

@@ -64,7 +64,16 @@ export function ThemePaletteSelector() {
             animation: "slideDown 0.15s ease-out forwards",
           }}
         >
-          <div style={{ padding: "6px 8px 10px", fontSize: "0.75rem", fontWeight: 700, color: "#8C7A6A", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+          <div
+            style={{
+              padding: "6px 8px 10px",
+              fontSize: "0.75rem",
+              fontWeight: 700,
+              color: "#8C7A6A",
+              textTransform: "uppercase",
+              letterSpacing: "0.05em",
+            }}
+          >
             Color Theme
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
@@ -95,12 +104,16 @@ export function ThemePaletteSelector() {
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                  <div style={{ display: "flex", gap: "2px", borderRadius: "4px", overflow: "hidden" }}>
+                  <div
+                    style={{ display: "flex", gap: "2px", borderRadius: "4px", overflow: "hidden" }}
+                  >
                     {p.colors.map((c, i) => (
                       <div key={i} style={{ width: "8px", height: "16px", background: c }} />
                     ))}
                   </div>
-                  <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "#241A14" }}>{p.label}</span>
+                  <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "#241A14" }}>
+                    {p.label}
+                  </span>
                 </div>
                 {colorTheme === p.id && <Check size={14} color="var(--theme-color-900)" />}
               </button>

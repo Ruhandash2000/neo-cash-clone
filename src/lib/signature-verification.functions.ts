@@ -11,14 +11,14 @@
 "use server";
 
 import { createServerFn } from "@tanstack/react-start";
-import { VertexAI } from "@google-cloud/vertexai";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { validateDocumentUpload } from "./security-validators";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 export interface UploadDocumentInput {
-  base64Data: string;       // base64-encoded file content
-  mimeType: string;         // e.g. "image/jpeg"
+  base64Data: string; // base64-encoded file content
+  mimeType: string; // e.g. "image/jpeg"
   fileName: string;
   fileSizeBytes: number;
   docType: "id_card" | "application_form";
@@ -55,74 +55,187 @@ export interface SignatureVerificationResult {
 
 // ─── Upload document to Supabase Storage ─────────────────────────────────────
 
-export const uploadDocument = createServerFn({ method: "POST" })
-  .validator((data: unknown) => data as UploadDocumentInput)
-  .handler(async ({ data }): Promise<UploadDocumentResult> => {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const db = supabaseAdmin as any;
-
-      // Convert base64 to buffer
-      const buffer = Buffer.from(data.base64Data, "base64");
-      const storagePath = `${data.studentId}/${data.docType}/${Date.now()}_${data.fileName}`;
-
-      // Upload to Supabase Storage bucket
-      const { error: uploadError } = await db.storage
-        .from("partial-payment-docs")
-        .upload(storagePath, buffer, {
-          contentType: data.mimeType,
-          upsert: true,
-        });
-
-      if (uploadError) {
-        return { ok: false, error: uploadError.message };
-      }
-
-      // Get public URL (signed for 90 days)
-      const { data: signedData } = await db.storage
-        .from("partial-payment-docs")
-        .createSignedUrl(storagePath, 60 * 60 * 24 * 90);
-
-      // Record in DB
-      const { data: doc, error: dbError } = await db
-        .from("document_uploads")
-        .insert({
-          student_id:      data.studentId,
-          partial_app_id:  data.partialAppId ?? null,
-          doc_type:        data.docType,
-          storage_path:    storagePath,
-          public_url:      signedData?.signedUrl ?? null,
-          file_name:       data.fileName,
-          file_size_bytes: data.fileSizeBytes,
-          mime_type:       data.mimeType,
-        })
+export const uploadDocumentHandler = async (
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  db: any,
+  userId: string,
+  data: UploadDocumentInput,
+): Promise<UploadDocumentResult> => {
+  try {
+    if (data.partialAppId) {
+      const { data: appData, error: appError } = await db
+        .from("partial_payment_applications")
         .select("id")
+        .eq("id", data.partialAppId)
+        .eq("user_id", userId)
         .single();
 
-      if (dbError) {
-        return { ok: false, error: dbError.message };
+      if (appError || !appData) {
+        return {
+          ok: false,
+          error: "Unauthorized: Application not found or belongs to another user.",
+        };
       }
-
-      return { ok: true, docId: doc.id, storagePath };
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : "Upload failed" };
     }
+
+    // Convert base64 data to buffer using standard web API since we are on edge runtime (or Node via Buffer)
+    // Actually, the original code used `data.buffer`. Wait, where does `data.buffer` come from?
+    // Let me check if `data.buffer` exists in `UploadDocumentInput`.
+    // It is not in the interface! The original code used `const buffer = data.buffer;` which would be undefined if not provided.
+    // Let's decode base64Data to Uint8Array instead.
+
+    // We must handle the base64 decoding correctly for Edge runtime
+    let base64String = data.base64Data;
+    if (base64String.startsWith("data:")) {
+      base64String = base64String.split(",")[1] ?? "";
+    }
+    const byteCharacters = atob(base64String);
+    const byteNumbers = new Array(byteCharacters.length);
+    for (let i = 0; i < byteCharacters.length; i++) {
+      byteNumbers[i] = byteCharacters.charCodeAt(i);
+    }
+    const buffer = new Uint8Array(byteNumbers);
+
+    // Safe unique object name from context userId
+    const ext =
+      data.mimeType === "image/png" ? "png" : data.mimeType === "application/pdf" ? "pdf" : "jpg";
+    const safeObjectName = `${Date.now()}_${crypto.randomUUID()}.${ext}`;
+    const storagePath = `${userId}/${data.docType}/${safeObjectName}`;
+
+    // Upload to Supabase Storage bucket
+    const { error: uploadError } = await db.storage
+      .from("partial-applications")
+      .upload(storagePath, buffer, {
+        contentType: data.mimeType,
+        upsert: true,
+      });
+
+    if (uploadError) {
+      return { ok: false, error: uploadError.message };
+    }
+
+    // Record in DB (Private storage, no signed url generated)
+    const { data: doc, error: dbError } = await db
+      .from("document_uploads")
+      .insert({
+        student_id: userId,
+        partial_app_id: data.partialAppId ?? null,
+        doc_type: data.docType,
+        storage_path: storagePath,
+        public_url: null, // Enforce private access
+        file_name: data.fileName,
+        file_size_bytes: buffer.length,
+        mime_type: data.mimeType,
+      })
+      .select("id")
+      .single();
+
+    if (dbError) {
+      // Cleanup storage on DB insert failure
+      await db.storage
+        .from("partial-applications")
+        .remove([storagePath])
+        .catch(() => {
+          // Ignore cleanup errors to prevent masking the original error
+        });
+      return { ok: false, error: dbError.message };
+    }
+
+    return { ok: true, docId: doc.id, storagePath };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Upload failed" };
+  }
+};
+
+export const uploadDocument = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data: unknown) => {
+    const d = data as UploadDocumentInput;
+    return validateDocumentUpload(d);
+  })
+  .handler(async ({ context, data }): Promise<UploadDocumentResult> => {
+    return uploadDocumentHandler(context.supabase, context.userId, data);
   });
 
 // ─── AI Signature Verification ───────────────────────────────────────────────
 
-export const verifySignatures = createServerFn({ method: "POST" })
-  .validator((data: unknown) => data as VerifySignaturesInput)
-  .handler(async ({ data }): Promise<SignatureVerificationResult> => {
-    try {
-      const project  = process.env["GOOGLE_CLOUD_PROJECT"]  ?? "neo-cashless";
+export const verifySignaturesHandler = async (
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  db: any,
+  userId: string,
+  data: VerifySignaturesInput,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  mockVertexAI?: any, // Injection point for testing Vertex AI
+): Promise<SignatureVerificationResult> => {
+  try {
+    // Verify ownership of the partial application
+    const { data: appData, error: appError } = await db
+      .from("partial_payment_applications")
+      .select("id")
+      .eq("id", data.partialAppId)
+      .eq("user_id", userId)
+      .single();
+
+    if (appError || !appData) {
+      return {
+        ok: false,
+        error: "Unauthorized: Application not found or belongs to another user.",
+      };
+    }
+
+    if (data.idCardDocId === data.applicationDocId) {
+      return { ok: false, error: "Unauthorized: Duplicate document IDs provided." };
+    }
+
+    // Verify ownership and association of both uploaded documents
+    const { data: docs, error: docsError } = await db
+      .from("document_uploads")
+      .select("id, doc_type")
+      .eq("student_id", userId)
+      .eq("partial_app_id", data.partialAppId)
+      .in("id", [data.idCardDocId, data.applicationDocId]);
+
+    if (docsError || !docs || docs.length !== 2) {
+      return {
+        ok: false,
+        error: "Unauthorized: Documents not found or do not belong to this application.",
+      };
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const types = docs.map((d: any) => d.doc_type);
+    if (!types.includes("id_card") || !types.includes("application_form")) {
+      return { ok: false, error: "Unauthorized: Missing required document types." };
+    }
+
+    // Validate base64 shapes, MIME types, and size limits (throws if invalid)
+    validateDocumentUpload({
+      base64Data: data.idCardBase64,
+      mimeType: data.idCardMimeType,
+      docType: "id_card",
+      fileName: "id_card_verify",
+    });
+    validateDocumentUpload({
+      base64Data: data.applicationBase64,
+      mimeType: data.applicationMimeType,
+      docType: "application_form",
+      fileName: "application_verify",
+    });
+
+    let model;
+    if (mockVertexAI) {
+      model = mockVertexAI;
+    } else {
+      const { VertexAI } = await import("@google-cloud/vertexai");
+      const project = process.env["GOOGLE_CLOUD_PROJECT"] ?? "neo-cashless";
       const location = process.env["GOOGLE_CLOUD_LOCATION"] ?? "us-central1";
 
       // Vertex AI uses GOOGLE_APPLICATION_CREDENTIALS env var automatically
       const vertexAI = new VertexAI({ project, location });
-      const model = vertexAI.getGenerativeModel({ model: "gemini-1.5-flash-001" });
+      model = vertexAI.getGenerativeModel({ model: "gemini-1.5-flash-001" });
+    }
 
-      const prompt = `You are an expert forensic document examiner specializing in handwriting and signature analysis.
+    const prompt = `You are an expert forensic document examiner specializing in handwriting and signature analysis.
 
 You are given two images:
 1. IMAGE 1: A National ID card or Student ID card
@@ -151,62 +264,71 @@ Rules:
 - similarityScore < 50 → verdict must be "rejected"
 - If you cannot find a signature in either image, set similarityScore to 0 and verdict to "manual_review"`;
 
-      const result = await model.generateContent({
-        contents: [{
+    const result = await model.generateContent({
+      contents: [
+        {
           role: "user",
           parts: [
             { text: prompt },
-            { inlineData: { mimeType: data.idCardMimeType,      data: data.idCardBase64 } },
+            { inlineData: { mimeType: data.idCardMimeType, data: data.idCardBase64 } },
             { inlineData: { mimeType: data.applicationMimeType, data: data.applicationBase64 } },
           ],
-        }],
-      });
+        },
+      ],
+    });
 
-      const raw = (result.response.candidates?.[0]?.content?.parts?.[0]?.text ?? "").trim();
+    const raw = (result.response.candidates?.[0]?.content?.parts?.[0]?.text ?? "").trim();
 
-      // Parse JSON response from Gemini
-      let parsed: { similarityScore: number; verdict: string; reasoning: string };
-      try {
-        // Strip markdown code fences if present
-        const clean = raw.replace(/^```json\n?/, "").replace(/\n?```$/, "");
-        parsed = JSON.parse(clean) as typeof parsed;
-      } catch {
-        // Fallback: extract numbers from response
-        const scoreMatch = raw.match(/(\d+(?:\.\d+)?)/);
-        const score = scoreMatch ? parseFloat(scoreMatch[1] ?? "50") : 50;
-        parsed = {
-          similarityScore: score,
-          verdict: score >= 75 ? "verified" : score >= 50 ? "manual_review" : "rejected",
-          reasoning: raw.slice(0, 200),
-        };
-      }
-
-      const score = Math.min(100, Math.max(0, Number(parsed.similarityScore)));
-      const verdict = parsed.verdict as "verified" | "rejected" | "manual_review";
-
-      // Save result to DB via RPC
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const db = supabaseAdmin as any;
-      const { data: verifData } = await db.rpc("record_signature_verification", {
-        p_partial_app_id:     data.partialAppId,
-        p_id_card_doc_id:     data.idCardDocId,
-        p_application_doc_id: data.applicationDocId,
-        p_similarity_score:   score,
-        p_ai_verdict:         verdict,
-        p_ai_reasoning:       parsed.reasoning,
-      });
-
-      return {
-        ok:             true,
-        similarityScore: score,
-        verdict,
-        reasoning:      parsed.reasoning,
-        verificationId: verifData as string,
-      };
-    } catch (err) {
-      return {
-        ok:    false,
-        error: err instanceof Error ? err.message : "AI verification failed",
-      };
+    // Parse JSON response from Gemini
+    let parsed: { similarityScore: number; verdict: string; reasoning: string };
+    try {
+      // Strip markdown code fences if present
+      const clean = raw.replace(/^```json\n?/, "").replace(/\n?```$/, "");
+      parsed = JSON.parse(clean) as typeof parsed;
+    } catch {
+      return { ok: false, error: "Invalid AI response format." };
     }
+
+    const score = Math.min(100, Math.max(0, Number(parsed.similarityScore)));
+    if (isNaN(score)) return { ok: false, error: "Invalid similarity score from AI." };
+
+    const rawVerdict = parsed.verdict;
+    const validVerdicts = ["verified", "rejected", "manual_review"];
+    if (!validVerdicts.includes(rawVerdict)) {
+      return { ok: false, error: "Invalid verdict from AI." };
+    }
+
+    const verdict = rawVerdict as "verified" | "rejected" | "manual_review";
+
+    const matchStatus = score >= 90 ? "eligible_for_review" : "needs_manual_review";
+
+    await db
+      .from("partial_payment_applications")
+      .update({
+        ai_match_score: score,
+        ai_match_status: matchStatus,
+        admin_notes: `AI Reasoning: ${parsed.reasoning}`,
+      })
+      .eq("id", data.partialAppId);
+
+    return {
+      ok: true,
+      similarityScore: score,
+      verdict: matchStatus === "eligible_for_review" ? "verified" : "manual_review", // 'verified' here just means UI shows green check, not DB approved
+      reasoning: parsed.reasoning,
+      verificationId: data.partialAppId,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "AI verification failed",
+    };
+  }
+};
+
+export const verifySignatures = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data: unknown) => data as VerifySignaturesInput)
+  .handler(async ({ context, data }): Promise<SignatureVerificationResult> => {
+    return verifySignaturesHandler(context.supabase, context.userId, data);
   });

@@ -16,26 +16,26 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 
 export interface ReceiptData {
-  receiptNumber:  string;
-  transactionId:  string;
-  studentName:    string;
-  studentId:      string;
-  institution:    string;
-  paymentFor:     string;     // e.g. "Semester Fee – Fall 2026"
-  amount:         number;
-  method:         string;     // e.g. "SSLCommerz – bKash"
-  status:         "completed" | "pending" | "failed";
-  paidAt:         string;     // ISO datetime string
-  referenceId?:   string;
+  receiptNumber: string;
+  transactionId: string;
+  studentName: string;
+  studentId: string;
+  institution: string;
+  paymentFor: string; // e.g. "Semester Fee – Fall 2026"
+  amount: number;
+  method: string; // e.g. "SSLCommerz – bKash"
+  status: "completed" | "pending" | "failed";
+  paidAt: string; // ISO datetime string
+  referenceId?: string;
 }
 
 // ─── Colour palette (matches Neo Cashless design) ────────────────────────────
 
-const BRAND    = [211, 84,   0]  as [number, number, number];  // var(--theme-color-900)
-const DARK     = [36,  26,  20]  as [number, number, number];  // #241A14
-const WARM     = [196, 154, 108] as [number, number, number];  // #C49A6C
-const LIGHT_BG = [253, 249, 243] as [number, number, number];  // var(--theme-color-50)
-const GREEN    = [4,   120, 87]  as [number, number, number];  // #047857
+const BRAND = [211, 84, 0] as [number, number, number]; // var(--theme-color-900)
+const DARK = [36, 26, 20] as [number, number, number]; // #241A14
+const WARM = [196, 154, 108] as [number, number, number]; // #C49A6C
+const LIGHT_BG = [253, 249, 243] as [number, number, number]; // var(--theme-color-50)
+const GREEN = [4, 120, 87] as [number, number, number]; // #047857
 
 // ─── Main generator ───────────────────────────────────────────────────────────
 
@@ -76,8 +76,14 @@ export function generatePaymentReceipt(data: ReceiptData): void {
   doc.text(`#${data.receiptNumber}`, W - 37, 14.5, { align: "center" });
 
   // ── Status badge ─────────────────────────────────────────────────────────────
-  const statusColor = data.status === "completed" ? GREEN : data.status === "failed" ? [220, 38, 38] as [number,number,number] : [217, 119, 6] as [number,number,number];
-  const statusLabel = data.status === "completed" ? "PAID" : data.status === "failed" ? "FAILED" : "PENDING";
+  const statusColor =
+    data.status === "completed"
+      ? GREEN
+      : data.status === "failed"
+        ? ([220, 38, 38] as [number, number, number])
+        : ([217, 119, 6] as [number, number, number]);
+  const statusLabel =
+    data.status === "completed" ? "PAID" : data.status === "failed" ? "FAILED" : "PENDING";
 
   doc.setFillColor(...statusColor);
   doc.roundedRect(W / 2 - 15, 47, 30, 10, 2, 2, "F");
@@ -117,17 +123,23 @@ export function generatePaymentReceipt(data: ReceiptData): void {
       1: { textColor: [36, 26, 20] },
     },
     body: [
-      ["Student Name",    data.studentName],
-      ["Student ID",      data.studentId],
-      ["Institution",     data.institution],
-      ["Payment For",     data.paymentFor],
-      ["Payment Method",  data.method],
-      ["Transaction ID",  data.transactionId],
-      ["Reference ID",    data.referenceId ?? "—"],
-      ["Date & Time",     new Date(data.paidAt).toLocaleString("en-GB", {
-        day: "2-digit", month: "short", year: "numeric",
-        hour: "2-digit", minute: "2-digit",
-      })],
+      ["Student Name", data.studentName],
+      ["Student ID", data.studentId],
+      ["Institution", data.institution],
+      ["Payment For", data.paymentFor],
+      ["Payment Method", data.method],
+      ["Transaction ID", data.transactionId],
+      ["Reference ID", data.referenceId ?? "—"],
+      [
+        "Date & Time",
+        new Date(data.paidAt).toLocaleString("en-GB", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      ],
     ],
     alternateRowStyles: {
       fillColor: [253, 249, 243],
@@ -148,13 +160,13 @@ export function generatePaymentReceipt(data: ReceiptData): void {
   doc.setFillColor(...DARK);
   const qrCellSize = 3.2;
   const qrPattern = [
-    [1,1,1,1,1,1,1,0,0,1,1,1,1,1,1,1],
-    [1,0,0,0,0,0,1,0,0,1,0,0,0,0,0,1],
-    [1,0,1,1,1,0,1,0,0,1,0,1,1,1,0,1],
-    [1,0,1,1,1,0,1,1,0,1,0,1,1,1,0,1],
-    [1,0,1,1,1,0,1,0,1,1,0,1,1,1,0,1],
-    [1,0,0,0,0,0,1,0,0,1,0,0,0,0,0,1],
-    [1,1,1,1,1,1,1,0,0,1,1,1,1,1,1,1],
+    [1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1],
+    [1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1],
+    [1, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 0, 1],
+    [1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 0, 1],
+    [1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1],
+    [1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1],
+    [1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1],
   ];
   qrPattern.forEach((row, ri) => {
     row.forEach((cell, ci) => {
@@ -164,7 +176,7 @@ export function generatePaymentReceipt(data: ReceiptData): void {
           qrY + 3 + ri * qrCellSize,
           qrCellSize - 0.3,
           qrCellSize - 0.3,
-          "F"
+          "F",
         );
       }
     });
@@ -189,10 +201,10 @@ export function generatePaymentReceipt(data: ReceiptData): void {
   doc.setTextColor(...WARM);
   doc.setFontSize(7.5);
   doc.text("support@neocashless.edu.bd  ·  +880 1700-000000", W / 2, 285, { align: "center" });
-  doc.text("This is an official computer-generated receipt. No signature required.", W / 2, 291, { align: "center" });
+  doc.text("This is an official computer-generated receipt. No signature required.", W / 2, 291, {
+    align: "center",
+  });
 
   // ── Save ──────────────────────────────────────────────────────────────────────
   doc.save(`receipt-${data.receiptNumber}.pdf`);
 }
-
-

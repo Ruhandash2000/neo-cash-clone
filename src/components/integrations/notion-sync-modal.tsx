@@ -7,8 +7,16 @@
 
 import { useState } from "react";
 import {
-  X, CheckCircle2, AlertCircle, RefreshCw, ExternalLink,
-  Database, Sparkles, Layers, ShieldCheck, Check,
+  X,
+  CheckCircle2,
+  AlertCircle,
+  RefreshCw,
+  ExternalLink,
+  Database,
+  Sparkles,
+  Layers,
+  ShieldCheck,
+  Check,
 } from "lucide-react";
 import { useNeoStore } from "@/lib/neo-cash-store";
 import { testNotionConnection, bulkSyncToNotion } from "@/lib/notion.functions";
@@ -86,10 +94,13 @@ export function NotionSyncModal({ isOpen, onClose }: Props) {
           message: res?.errors?.[0] || "Sync encountered an issue. Please try again.",
         });
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setSyncResult({
         ok: false,
-        message: err.message || "Failed to reach Notion sync service.",
+        message:
+          err instanceof Error
+            ? err.message
+            : String(err) || "Failed to reach Notion sync service.",
       });
     } finally {
       setIsSyncing(false);
@@ -99,8 +110,20 @@ export function NotionSyncModal({ isOpen, onClose }: Props) {
   return (
     <div
       className="ms-modal-overlay"
-      style={{ position: "fixed", inset: 0, background: "rgba(36, 26, 20, 0.65)", backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1200, padding: "20px" }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(36, 26, 20, 0.65)",
+        backdropFilter: "blur(4px)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        zIndex: 1200,
+        padding: "20px",
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
         className="ms-modal"
@@ -120,13 +143,27 @@ export function NotionSyncModal({ isOpen, onClose }: Props) {
         }}
       >
         {/* Header */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid rgba(196, 154, 108, 0.25)", paddingBottom: "14px" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            borderBottom: "1px solid rgba(196, 154, 108, 0.25)",
+            paddingBottom: "14px",
+          }}
+        >
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <div style={{
-              width: "38px", height: "38px", borderRadius: "10px",
-              background: "linear-gradient(135deg, #241A14, #3D2B1F)",
-              display: "grid", placeItems: "center", color: "var(--theme-color-500)",
-            }}>
+            <div
+              style={{
+                width: "38px",
+                height: "38px",
+                borderRadius: "10px",
+                background: "linear-gradient(135deg, #241A14, #3D2B1F)",
+                display: "grid",
+                placeItems: "center",
+                color: "var(--theme-color-500)",
+              }}
+            >
               <Database size={20} />
             </div>
             <div>
@@ -142,8 +179,15 @@ export function NotionSyncModal({ isOpen, onClose }: Props) {
             type="button"
             onClick={onClose}
             style={{
-              background: "none", border: "none", color: "#8C7A6A", cursor: "pointer",
-              minWidth: "44px", minHeight: "44px", display: "grid", placeItems: "center", borderRadius: "8px",
+              background: "none",
+              border: "none",
+              color: "#8C7A6A",
+              cursor: "pointer",
+              minWidth: "44px",
+              minHeight: "44px",
+              display: "grid",
+              placeItems: "center",
+              borderRadius: "8px",
             }}
             aria-label="Close Notion sync modal"
           >
@@ -152,19 +196,29 @@ export function NotionSyncModal({ isOpen, onClose }: Props) {
         </div>
 
         {/* Connection Health Banner */}
-        <div style={{
-          background: "rgba(4, 120, 87, 0.08)",
-          border: "1.5px solid rgba(4, 120, 87, 0.3)",
-          borderRadius: "14px",
-          padding: "14px 16px",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: "10px",
-        }}>
+        <div
+          style={{
+            background: "rgba(4, 120, 87, 0.08)",
+            border: "1.5px solid rgba(4, 120, 87, 0.3)",
+            borderRadius: "14px",
+            padding: "14px 16px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "10px",
+          }}
+        >
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <div style={{ width: "10px", height: "10px", borderRadius: "50%", background: "#10B981", boxShadow: "0 0 10px #10B981" }} />
+            <div
+              style={{
+                width: "10px",
+                height: "10px",
+                borderRadius: "50%",
+                background: "#10B981",
+                boxShadow: "0 0 10px #10B981",
+              }}
+            />
             <div>
               <strong style={{ color: "#047857", fontSize: "0.88rem", display: "block" }}>
                 Connected to Shelly Paul’s Space
@@ -179,10 +233,18 @@ export function NotionSyncModal({ isOpen, onClose }: Props) {
             target="_blank"
             rel="noopener noreferrer"
             style={{
-              display: "inline-flex", alignItems: "center", gap: "6px",
-              background: "#FFFFFF", color: "#241A14", border: "1px solid rgba(196, 154, 108, 0.4)",
-              borderRadius: "8px", padding: "6px 12px", fontSize: "0.76rem", fontWeight: 700,
-              textDecoration: "none", minHeight: "36px",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              background: "#FFFFFF",
+              color: "#241A14",
+              border: "1px solid rgba(196, 154, 108, 0.4)",
+              borderRadius: "8px",
+              padding: "6px 12px",
+              fontSize: "0.76rem",
+              fontWeight: 700,
+              textDecoration: "none",
+              minHeight: "36px",
             }}
           >
             Open in Notion <ExternalLink size={13} />
@@ -191,33 +253,72 @@ export function NotionSyncModal({ isOpen, onClose }: Props) {
 
         {/* Target Databases Breakdown */}
         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          <span style={{ fontSize: "0.78rem", fontWeight: 800, color: "#241A14", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+          <span
+            style={{
+              fontSize: "0.78rem",
+              fontWeight: 800,
+              color: "#241A14",
+              textTransform: "uppercase",
+              letterSpacing: "0.05em",
+            }}
+          >
             Configured Notion Databases
           </span>
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-            <div style={{ background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "12px", padding: "12px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "4px" }}>
+            <div
+              style={{
+                background: "var(--theme-color-50)",
+                border: "1px solid rgba(196, 154, 108, 0.3)",
+                borderRadius: "12px",
+                padding: "12px",
+              }}
+            >
+              <div
+                style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "4px" }}
+              >
                 <span style={{ fontSize: "1rem" }}>💳</span>
-                <strong style={{ color: "#241A14", fontSize: "0.84rem" }}>Fee & Transaction Ledger</strong>
+                <strong style={{ color: "#241A14", fontSize: "0.84rem" }}>
+                  Fee & Transaction Ledger
+                </strong>
               </div>
               <span style={{ fontSize: "0.74rem", color: "#66564A", display: "block" }}>
                 Tracks student dues, paid receipts, and payment methods.
               </span>
-              <div style={{ marginTop: "6px", fontSize: "0.72rem", color: "#047857", fontWeight: 700 }}>
+              <div
+                style={{ marginTop: "6px", fontSize: "0.72rem", color: "#047857", fontWeight: 700 }}
+              >
                 ● {store.fees.length} active fee items ready
               </div>
             </div>
 
-            <div style={{ background: "var(--theme-color-50)", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "12px", padding: "12px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "4px" }}>
+            <div
+              style={{
+                background: "var(--theme-color-50)",
+                border: "1px solid rgba(196, 154, 108, 0.3)",
+                borderRadius: "12px",
+                padding: "12px",
+              }}
+            >
+              <div
+                style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "4px" }}
+              >
                 <span style={{ fontSize: "1rem" }}>📋</span>
-                <strong style={{ color: "#241A14", fontSize: "0.84rem" }}>Hardship Applications</strong>
+                <strong style={{ color: "#241A14", fontSize: "0.84rem" }}>
+                  Hardship Applications
+                </strong>
               </div>
               <span style={{ fontSize: "0.74rem", color: "#66564A", display: "block" }}>
                 Partial payment requests, AI match scores & approvals.
               </span>
-              <div style={{ marginTop: "6px", fontSize: "0.72rem", color: "var(--theme-color-900)", fontWeight: 700 }}>
+              <div
+                style={{
+                  marginTop: "6px",
+                  fontSize: "0.72rem",
+                  color: "var(--theme-color-900)",
+                  fontWeight: 700,
+                }}
+              >
                 ● {store.partialApplications.length} applications ready
               </div>
             </div>
@@ -226,21 +327,29 @@ export function NotionSyncModal({ isOpen, onClose }: Props) {
 
         {/* Sync Result Feedback */}
         {syncResult && (
-          <div style={{
-            background: syncResult.ok ? "rgba(4, 120, 87, 0.08)" : "rgba(220, 38, 38, 0.08)",
-            border: `1.5px solid ${syncResult.ok ? "rgba(4, 120, 87, 0.35)" : "rgba(220, 38, 38, 0.3)"}`,
-            borderRadius: "12px",
-            padding: "12px 16px",
-            display: "flex",
-            alignItems: "center",
-            gap: "10px",
-          }}>
+          <div
+            style={{
+              background: syncResult.ok ? "rgba(4, 120, 87, 0.08)" : "rgba(220, 38, 38, 0.08)",
+              border: `1.5px solid ${syncResult.ok ? "rgba(4, 120, 87, 0.35)" : "rgba(220, 38, 38, 0.3)"}`,
+              borderRadius: "12px",
+              padding: "12px 16px",
+              display: "flex",
+              alignItems: "center",
+              gap: "10px",
+            }}
+          >
             {syncResult.ok ? (
               <CheckCircle2 size={20} style={{ color: "#047857", flexShrink: 0 }} />
             ) : (
               <AlertCircle size={20} style={{ color: "#DC2626", flexShrink: 0 }} />
             )}
-            <span style={{ fontSize: "0.84rem", color: syncResult.ok ? "#047857" : "#DC2626", fontWeight: 600 }}>
+            <span
+              style={{
+                fontSize: "0.84rem",
+                color: syncResult.ok ? "#047857" : "#DC2626",
+                fontWeight: 600,
+              }}
+            >
               {syncResult.message}
             </span>
           </div>
@@ -252,9 +361,14 @@ export function NotionSyncModal({ isOpen, onClose }: Props) {
             type="button"
             onClick={onClose}
             style={{
-              background: "var(--theme-color-50)", color: "#241A14",
+              background: "var(--theme-color-50)",
+              color: "#241A14",
               border: "1px solid rgba(196, 154, 108, 0.4)",
-              borderRadius: "10px", padding: "10px 18px", fontWeight: 700, fontSize: "0.85rem", cursor: "pointer",
+              borderRadius: "10px",
+              padding: "10px 18px",
+              fontWeight: 700,
+              fontSize: "0.85rem",
+              cursor: "pointer",
               minHeight: "44px",
             }}
           >
@@ -299,5 +413,3 @@ export function NotionSyncModal({ isOpen, onClose }: Props) {
     </div>
   );
 }
-
-

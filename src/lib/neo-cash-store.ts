@@ -1,4 +1,3 @@
-
 export interface ImportLogRecord {
   id: string;
   fileName: string;
@@ -9,7 +8,6 @@ export interface ImportLogRecord {
   warningCount: number;
   status: "Completed" | "Partial Success" | "Failed";
 }
-
 
 export interface AcademicDepartment {
   id: string;
@@ -40,7 +38,7 @@ export interface AcademicSection {
 
 /**
  * Neo Cash AI — Central Reactive State Engine
- * 
+ *
  * Manages connected MVP demo state for Student, Admin, and Head / Authority panels,
  * including onboarding, wallet balances, fees & dues, partial payment workflows,
  * AI signature match results, donation point system (৳100 = 1 Point), transactions,
@@ -60,6 +58,15 @@ export interface CurrentSessionUser {
   institutionId: string;
   institutionName: string;
   isDemoUser: boolean;
+  avatarUrl?: string;
+  studentId?: string | null;
+  department?: string | null;
+  classYear?: string | null;
+  section?: string | null;
+  semester?: string | null;
+  sessionYear?: string | null;
+  phone?: string | null;
+  isVerified?: boolean;
 }
 
 export interface Fee {
@@ -146,7 +153,6 @@ export interface ReminderRules {
   overduePenaltyNotice: boolean;
 }
 
-
 export interface EscalationMessage {
   id: string;
   sender: "student" | "ai" | "admin";
@@ -176,7 +182,15 @@ export interface AuditLog {
   action: string;
   details: string;
   timestamp: string;
-  actionType?: "fee_assignment" | "deadline_change" | "app_review" | "forward_head" | "section_change" | "student_import" | "head_approval" | "system";
+  actionType?:
+    | "fee_assignment"
+    | "deadline_change"
+    | "app_review"
+    | "forward_head"
+    | "section_change"
+    | "student_import"
+    | "head_approval"
+    | "system";
   studentName?: string;
   studentId?: string;
   financialRecordTitle?: string;
@@ -336,7 +350,13 @@ const INITIAL_STATE: NeoState = {
     pendingAmount: 2000,
   },
   paymentMethods: [
-    { id: "pm-1", name: "bKash Mobile Banking", type: "bkash", account: "+880 17****5678", isDefault: true },
+    {
+      id: "pm-1",
+      name: "bKash Mobile Banking",
+      type: "bkash",
+      account: "+880 17****5678",
+      isDefault: true,
+    },
     { id: "pm-2", name: "Dutch-Bangla Rocket", type: "rocket", account: "+880 18****1234" },
     { id: "pm-3", name: "City Bank Visa Debit", type: "visa", account: "**** **** **** 4821" },
     { id: "pm-4", name: "Mastercard Credit", type: "mastercard", account: "**** **** **** 9012" },
@@ -421,7 +441,8 @@ const INITIAL_STATE: NeoState = {
       originalAmount: 20000,
       requestedAmount: 10000,
       reason: "Family medical emergency causing temporary financial hardship.",
-      statement: "I solemnly declare that the attached guardian NID and income declaration are true and authentic.",
+      statement:
+        "I solemnly declare that the attached guardian NID and income declaration are true and authentic.",
       guardianName: "Robert Paul",
       guardianPhone: "+880 1711-998877",
       guardianIdDocUrl: "NID-7849302198.pdf",
@@ -432,7 +453,8 @@ const INITIAL_STATE: NeoState = {
       aiMatchStatus: "Signature Match",
       status: "forwarded_head",
       submittedAt: "2026-09-24 10:30 AM",
-      adminNotes: "Verified student profile and guardian NID against institute registry. Forwarded to Head for executive sign-off.",
+      adminNotes:
+        "Verified student profile and guardian NID against institute registry. Forwarded to Head for executive sign-off.",
     },
     {
       id: "APP-8812",
@@ -572,28 +594,138 @@ const INITIAL_STATE: NeoState = {
   ],
 
   importLogs: [
-    { id: "imp-1", fileName: "fall_2026_cse_enrollment.xlsx", adminName: "Refat Rahman (Admin)", timestamp: "2026-09-24 11:30 AM", importedCount: 42, rejectedCount: 2, warningCount: 5, status: "Partial Success" },
-    { id: "imp-2", fileName: "eee_sec_a_freshers.csv", adminName: "Refat Rahman (Admin)", timestamp: "2026-09-20 02:15 PM", importedCount: 30, rejectedCount: 0, warningCount: 1, status: "Completed" },
+    {
+      id: "imp-1",
+      fileName: "fall_2026_cse_enrollment.xlsx",
+      adminName: "Refat Rahman (Admin)",
+      timestamp: "2026-09-24 11:30 AM",
+      importedCount: 42,
+      rejectedCount: 2,
+      warningCount: 5,
+      status: "Partial Success",
+    },
+    {
+      id: "imp-2",
+      fileName: "eee_sec_a_freshers.csv",
+      adminName: "Refat Rahman (Admin)",
+      timestamp: "2026-09-20 02:15 PM",
+      importedCount: 30,
+      rejectedCount: 0,
+      warningCount: 1,
+      status: "Completed",
+    },
   ],
   academicStructure: {
     departments: [
-      { id: "dept-1", code: "CSE", name: "Computer Science & Engineering", headName: "Prof. Dr. A. K. Azad", totalStudents: 4 },
-      { id: "dept-2", code: "EEE", name: "Electrical & Electronic Engineering", headName: "Dr. Syeda Nasrin", totalStudents: 1 },
-      { id: "dept-3", code: "BBA", name: "Business Administration", headName: "Prof. M. Rahman", totalStudents: 1 },
-      { id: "dept-4", code: "Civil", name: "Civil Engineering", headName: "Engr. Faisal Ahmed", totalStudents: 1 },
+      {
+        id: "dept-1",
+        code: "CSE",
+        name: "Computer Science & Engineering",
+        headName: "Prof. Dr. A. K. Azad",
+        totalStudents: 4,
+      },
+      {
+        id: "dept-2",
+        code: "EEE",
+        name: "Electrical & Electronic Engineering",
+        headName: "Dr. Syeda Nasrin",
+        totalStudents: 1,
+      },
+      {
+        id: "dept-3",
+        code: "BBA",
+        name: "Business Administration",
+        headName: "Prof. M. Rahman",
+        totalStudents: 1,
+      },
+      {
+        id: "dept-4",
+        code: "Civil",
+        name: "Civil Engineering",
+        headName: "Engr. Faisal Ahmed",
+        totalStudents: 1,
+      },
     ],
     classes: [
-      { id: "cls-1", name: "CSE 1st Year", department: "CSE", year: "1st Year", semester: "1st Sem", totalSections: 2, totalStudents: 2 },
-      { id: "cls-2", name: "CSE 2nd Year", department: "CSE", year: "2nd Year", semester: "3rd Sem", totalSections: 2, totalStudents: 2 },
-      { id: "cls-3", name: "CSE 3rd Year", department: "CSE", year: "3rd Year", semester: "5th Sem", totalSections: 1, totalStudents: 1 },
-      { id: "cls-4", name: "EEE 1st Year", department: "EEE", year: "1st Year", semester: "1st Sem", totalSections: 1, totalStudents: 1 },
-      { id: "cls-5", name: "BBA 1st Year", department: "BBA", year: "1st Year", semester: "1st Sem", totalSections: 1, totalStudents: 1 },
+      {
+        id: "cls-1",
+        name: "CSE 1st Year",
+        department: "CSE",
+        year: "1st Year",
+        semester: "1st Sem",
+        totalSections: 2,
+        totalStudents: 2,
+      },
+      {
+        id: "cls-2",
+        name: "CSE 2nd Year",
+        department: "CSE",
+        year: "2nd Year",
+        semester: "3rd Sem",
+        totalSections: 2,
+        totalStudents: 2,
+      },
+      {
+        id: "cls-3",
+        name: "CSE 3rd Year",
+        department: "CSE",
+        year: "3rd Year",
+        semester: "5th Sem",
+        totalSections: 1,
+        totalStudents: 1,
+      },
+      {
+        id: "cls-4",
+        name: "EEE 1st Year",
+        department: "EEE",
+        year: "1st Year",
+        semester: "1st Sem",
+        totalSections: 1,
+        totalStudents: 1,
+      },
+      {
+        id: "cls-5",
+        name: "BBA 1st Year",
+        department: "BBA",
+        year: "1st Year",
+        semester: "1st Sem",
+        totalSections: 1,
+        totalStudents: 1,
+      },
     ],
     sections: [
-      { id: "sec-1", name: "Sec A", department: "CSE", classYear: "1st Year", capacity: 50, currentCount: 2 },
-      { id: "sec-2", name: "Sec B", department: "CSE", classYear: "1st Year", capacity: 50, currentCount: 1 },
-      { id: "sec-3", name: "Sec A", department: "CSE", classYear: "2nd Year", capacity: 45, currentCount: 1 },
-      { id: "sec-4", name: "Sec A", department: "EEE", classYear: "1st Year", capacity: 50, currentCount: 1 },
+      {
+        id: "sec-1",
+        name: "Sec A",
+        department: "CSE",
+        classYear: "1st Year",
+        capacity: 50,
+        currentCount: 2,
+      },
+      {
+        id: "sec-2",
+        name: "Sec B",
+        department: "CSE",
+        classYear: "1st Year",
+        capacity: 50,
+        currentCount: 1,
+      },
+      {
+        id: "sec-3",
+        name: "Sec A",
+        department: "CSE",
+        classYear: "2nd Year",
+        capacity: 45,
+        currentCount: 1,
+      },
+      {
+        id: "sec-4",
+        name: "Sec A",
+        department: "EEE",
+        classYear: "1st Year",
+        capacity: 50,
+        currentCount: 1,
+      },
     ],
   },
   reminderRules: {
@@ -638,7 +770,8 @@ const INITIAL_STATE: NeoState = {
     {
       id: "notif-pay-1",
       title: "Payment Successful",
-      message: "Semester Tuition Fee (৳20,000) cleared via bKash Mobile Banking. Receipt #REC-982104 generated.",
+      message:
+        "Semester Tuition Fee (৳20,000) cleared via bKash Mobile Banking. Receipt #REC-982104 generated.",
       date: "10 mins ago",
       type: "success",
       read: false,
@@ -647,7 +780,8 @@ const INITIAL_STATE: NeoState = {
     {
       id: "notif-fee-1",
       title: "Weekly Fee Reminder",
-      message: "Semester Tuition Fee (৳20,000) assigned by Dhaka City College is due on September 30, 2026.",
+      message:
+        "Semester Tuition Fee (৳20,000) assigned by Dhaka City College is due on September 30, 2026.",
       date: "2 hours ago",
       type: "warning",
       read: false,
@@ -699,7 +833,7 @@ const INITIAL_STATE: NeoState = {
       category: "institution",
     },
   ],
-    escalations: [
+  escalations: [
     {
       id: "ESC-9082",
       studentName: "Shelly Paul",
@@ -765,7 +899,8 @@ const INITIAL_STATE: NeoState = {
       role: "Admin",
       action: "Reviewed Partial Application",
       actionType: "app_review",
-      details: "Verified student profile, payment history, guardian NID & AI signature comparison (96.4% match)",
+      details:
+        "Verified student profile, payment history, guardian NID & AI signature comparison (96.4% match)",
       timestamp: "2026-09-26 03:50 PM",
       studentName: "Shelly Paul",
       studentId: "DCC-2024-9042",
@@ -1004,14 +1139,28 @@ if (typeof window !== "undefined") {
           balances: { ...INITIAL_STATE.balances, ...(parsed.balances || {}) },
           donations: { ...INITIAL_STATE.donations, ...(parsed.donations || {}) },
           reminderRules: { ...INITIAL_STATE.reminderRules, ...(parsed.reminderRules || {}) },
-          fees: Array.isArray(parsed.fees) && parsed.fees.length > 0 ? parsed.fees : INITIAL_STATE.fees,
-          transactions: Array.isArray(parsed.transactions) ? parsed.transactions : INITIAL_STATE.transactions,
-          notifications: Array.isArray(parsed.notifications) ? parsed.notifications : INITIAL_STATE.notifications,
-          demoEmailLogs: Array.isArray(parsed.demoEmailLogs) ? parsed.demoEmailLogs : INITIAL_STATE.demoEmailLogs,
+          fees:
+            Array.isArray(parsed.fees) && parsed.fees.length > 0 ? parsed.fees : INITIAL_STATE.fees,
+          transactions: Array.isArray(parsed.transactions)
+            ? parsed.transactions
+            : INITIAL_STATE.transactions,
+          notifications: Array.isArray(parsed.notifications)
+            ? parsed.notifications
+            : INITIAL_STATE.notifications,
+          demoEmailLogs: Array.isArray(parsed.demoEmailLogs)
+            ? parsed.demoEmailLogs
+            : INITIAL_STATE.demoEmailLogs,
           auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : INITIAL_STATE.auditLogs,
-          partialApplications: Array.isArray(parsed.partialApplications) ? parsed.partialApplications : INITIAL_STATE.partialApplications,
-          students: Array.isArray(parsed.students) && parsed.students.length > 0 ? parsed.students : INITIAL_STATE.students,
-          escalations: Array.isArray(parsed.escalations) ? parsed.escalations : INITIAL_STATE.escalations,
+          partialApplications: Array.isArray(parsed.partialApplications)
+            ? parsed.partialApplications
+            : INITIAL_STATE.partialApplications,
+          students:
+            Array.isArray(parsed.students) && parsed.students.length > 0
+              ? parsed.students
+              : INITIAL_STATE.students,
+          escalations: Array.isArray(parsed.escalations)
+            ? parsed.escalations
+            : INITIAL_STATE.escalations,
         };
       }
     }
@@ -1025,7 +1174,12 @@ function saveState() {
   if (typeof window !== "undefined") {
     try {
       // Authentication, identity, and session-scoped verification are intentionally excluded from the UI cache.
-      const { currentSessionUser: _sessionUser, role: _role, isSessionVerified: _sv, ...uiState } = currentState;
+      const {
+        currentSessionUser: _sessionUser,
+        role: _role,
+        isSessionVerified: _sv,
+        ...uiState
+      } = currentState;
       localStorage.setItem("neo_cash_state_v1", JSON.stringify(uiState));
     } catch (e) {
       console.warn("Failed to save Neo state:", e);
@@ -1139,19 +1293,85 @@ export const DEMO_STUDENTS_LIST: DemoStudentProfile[] = [
     email: "student@neocash.ai",
     phone: "+880 1712-345678",
     avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Ruhan",
-    balances: { availableBalance: 24580, walletBalance: 6500, totalDue: 8500, paidThisMonth: 12000, pendingAmount: 2000 },
-    donations: { totalDonated: 1200, points: 12, rankClass: 4, rankDept: 4, rankInstitution: 18, rankNational: 126 },
+    balances: {
+      availableBalance: 24580,
+      walletBalance: 6500,
+      totalDue: 8500,
+      paidThisMonth: 12000,
+      pendingAmount: 2000,
+    },
+    donations: {
+      totalDonated: 1200,
+      points: 12,
+      rankClass: 4,
+      rankDept: 4,
+      rankInstitution: 18,
+      rankNational: 126,
+    },
     fees: [
-      { id: "fee-r1", title: "Semester Tuition Fee (Fall 2026)", amount: 6500, originalAmount: 20000, dueDate: "2026-09-30", status: "due", category: "Tuition", description: "Standard tuition dues for Fall 2026 term." },
-      { id: "fee-r2", title: "Computer Lab & Tech Resources Fee", amount: 2000, originalAmount: 2000, dueDate: "2026-10-05", status: "due", category: "Lab & Tech", description: "Access to high-performance AI lab servers." },
+      {
+        id: "fee-r1",
+        title: "Semester Tuition Fee (Fall 2026)",
+        amount: 6500,
+        originalAmount: 20000,
+        dueDate: "2026-09-30",
+        status: "due",
+        category: "Tuition",
+        description: "Standard tuition dues for Fall 2026 term.",
+      },
+      {
+        id: "fee-r2",
+        title: "Computer Lab & Tech Resources Fee",
+        amount: 2000,
+        originalAmount: 2000,
+        dueDate: "2026-10-05",
+        status: "due",
+        category: "Lab & Tech",
+        description: "Access to high-performance AI lab servers.",
+      },
     ],
     transactions: [
-      { id: "TXN-88401", title: "Semester Tuition Partial Installment", date: "2026-09-26 10:15 AM", amount: 12000, type: "fee_payment", status: "Success", method: "bKash Mobile Banking", referenceId: "BK-991042", receiptNumber: "REC-982104" },
-      { id: "TXN-88390", title: "Neo Wallet Top-Up", date: "2026-09-24 02:45 PM", amount: 6500, type: "wallet", status: "Success", method: "City Bank Visa Debit", referenceId: "CB-441029", receiptNumber: "REC-982101" },
+      {
+        id: "TXN-88401",
+        title: "Semester Tuition Partial Installment",
+        date: "2026-09-26 10:15 AM",
+        amount: 12000,
+        type: "fee_payment",
+        status: "Success",
+        method: "bKash Mobile Banking",
+        referenceId: "BK-991042",
+        receiptNumber: "REC-982104",
+      },
+      {
+        id: "TXN-88390",
+        title: "Neo Wallet Top-Up",
+        date: "2026-09-24 02:45 PM",
+        amount: 6500,
+        type: "wallet",
+        status: "Success",
+        method: "City Bank Visa Debit",
+        referenceId: "CB-441029",
+        receiptNumber: "REC-982101",
+      },
     ],
     notifications: [
-      { id: "n-r1", title: "Security Alert: Login Detected", message: "New Neo Cash AI session started from Dhaka, BD.", date: "Just now", type: "info", read: false },
-      { id: "n-r2", title: "Tuition Fee Due Soon", message: "Semester Tuition Fee (৳6,500) due on September 30.", date: "2 hours ago", type: "warning", read: false, category: "fee" },
+      {
+        id: "n-r1",
+        title: "Security Alert: Login Detected",
+        message: "New Neo Cash AI session started from Dhaka, BD.",
+        date: "Just now",
+        type: "info",
+        read: false,
+      },
+      {
+        id: "n-r2",
+        title: "Tuition Fee Due Soon",
+        message: "Semester Tuition Fee (৳6,500) due on September 30.",
+        date: "2 hours ago",
+        type: "warning",
+        read: false,
+        category: "fee",
+      },
     ],
   },
   {
@@ -1165,10 +1385,34 @@ export const DEMO_STUDENTS_LIST: DemoStudentProfile[] = [
     email: "sp2khb@gmail.com",
     phone: "+880 1712-998877",
     avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Shelly",
-    balances: { availableBalance: 14500, walletBalance: 4250, totalDue: 3500, paidThisMonth: 5000, pendingAmount: 2500 },
-    donations: { totalDonated: 500, points: 5, rankClass: 3, rankDept: 7, rankInstitution: 14, rankNational: 42 },
+    balances: {
+      availableBalance: 14500,
+      walletBalance: 4250,
+      totalDue: 3500,
+      paidThisMonth: 5000,
+      pendingAmount: 2500,
+    },
+    donations: {
+      totalDonated: 500,
+      points: 5,
+      rankClass: 3,
+      rankDept: 7,
+      rankInstitution: 14,
+      rankNational: 42,
+    },
     fees: [
-      { id: "fee-s1", title: "Semester Tuition Fee (Spring 2026)", amount: 2500, originalAmount: 5000, dueDate: "2026-11-15", status: "partial_approved", partialAllowed: true, approvedPartialAmount: 2500, category: "Tuition", description: "Head approved 50% split. Installment 1 unlocked." },
+      {
+        id: "fee-s1",
+        title: "Semester Tuition Fee (Spring 2026)",
+        amount: 2500,
+        originalAmount: 5000,
+        dueDate: "2026-11-15",
+        status: "partial_approved",
+        partialAllowed: true,
+        approvedPartialAmount: 2500,
+        category: "Tuition",
+        description: "Head approved 50% split. Installment 1 unlocked.",
+      },
     ],
     partialApplication: {
       id: "APP-9042",
@@ -1195,10 +1439,28 @@ export const DEMO_STUDENTS_LIST: DemoStudentProfile[] = [
       headNotes: "Executive sign-off granted. Installment 1 unlocked.",
     },
     transactions: [
-      { id: "TXN-S901", title: "Partial Payment Authorization", date: "2026-09-26 04:30 PM", amount: 2500, type: "fee_payment", status: "Success", method: "bKash Mobile Wallet", referenceId: "APP-9042-AUTH", receiptNumber: "REC-S9042" },
+      {
+        id: "TXN-S901",
+        title: "Partial Payment Authorization",
+        date: "2026-09-26 04:30 PM",
+        amount: 2500,
+        type: "fee_payment",
+        status: "Success",
+        method: "bKash Mobile Wallet",
+        referenceId: "APP-9042-AUTH",
+        receiptNumber: "REC-S9042",
+      },
     ],
     notifications: [
-      { id: "n-s1", title: "Partial Payment Approved by Head!", message: "Head authorized your 50% split for APP-9042. Pay Installment 1 of ৳2,500 now.", date: "1 hour ago", type: "success", read: false, category: "application" },
+      {
+        id: "n-s1",
+        title: "Partial Payment Approved by Head!",
+        message: "Head authorized your 50% split for APP-9042. Pay Installment 1 of ৳2,500 now.",
+        date: "1 hour ago",
+        type: "success",
+        read: false,
+        category: "application",
+      },
     ],
   },
   {
@@ -1212,17 +1474,68 @@ export const DEMO_STUDENTS_LIST: DemoStudentProfile[] = [
     email: "tanzim.h@du.ac.bd",
     phone: "+880 1819-112233",
     avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Tanzim",
-    balances: { availableBalance: 38200, walletBalance: 12000, totalDue: 0, paidThisMonth: 18500, pendingAmount: 0 },
-    donations: { totalDonated: 2500, points: 25, rankClass: 1, rankDept: 1, rankInstitution: 5, rankNational: 12 },
+    balances: {
+      availableBalance: 38200,
+      walletBalance: 12000,
+      totalDue: 0,
+      paidThisMonth: 18500,
+      pendingAmount: 0,
+    },
+    donations: {
+      totalDonated: 2500,
+      points: 25,
+      rankClass: 1,
+      rankDept: 1,
+      rankInstitution: 5,
+      rankNational: 12,
+    },
     fees: [
-      { id: "fee-t1", title: "Annual Academic & Lab Fee", amount: 18500, originalAmount: 18500, dueDate: "2026-09-20", paidDate: "2026-09-18", status: "paid", category: "Tuition", description: "Full academic dues cleared." },
+      {
+        id: "fee-t1",
+        title: "Annual Academic & Lab Fee",
+        amount: 18500,
+        originalAmount: 18500,
+        dueDate: "2026-09-20",
+        paidDate: "2026-09-18",
+        status: "paid",
+        category: "Tuition",
+        description: "Full academic dues cleared.",
+      },
     ],
     transactions: [
-      { id: "TXN-T101", title: "Full Academic Dues Payment", date: "2026-09-18 11:20 AM", amount: 18500, type: "fee_payment", status: "Success", method: "City Bank Visa Debit", referenceId: "CB-99201", receiptNumber: "REC-T9901" },
-      { id: "TXN-T102", title: "Welfare Fund Contribution", date: "2026-09-20 03:15 PM", amount: 2500, type: "donation", status: "Success", method: "bKash Mobile Wallet", referenceId: "DON-T2500", receiptNumber: "REC-DON-102" },
+      {
+        id: "TXN-T101",
+        title: "Full Academic Dues Payment",
+        date: "2026-09-18 11:20 AM",
+        amount: 18500,
+        type: "fee_payment",
+        status: "Success",
+        method: "City Bank Visa Debit",
+        referenceId: "CB-99201",
+        receiptNumber: "REC-T9901",
+      },
+      {
+        id: "TXN-T102",
+        title: "Welfare Fund Contribution",
+        date: "2026-09-20 03:15 PM",
+        amount: 2500,
+        type: "donation",
+        status: "Success",
+        method: "bKash Mobile Wallet",
+        referenceId: "DON-T2500",
+        receiptNumber: "REC-DON-102",
+      },
     ],
     notifications: [
-      { id: "n-t1", title: "Full Financial Clearance Verified", message: "All academic dues are 100% paid. Examination admit card ready.", date: "3 days ago", type: "success", read: true, category: "payment" },
+      {
+        id: "n-t1",
+        title: "Full Financial Clearance Verified",
+        message: "All academic dues are 100% paid. Examination admit card ready.",
+        date: "3 days ago",
+        type: "success",
+        read: true,
+        category: "payment",
+      },
     ],
   },
   {
@@ -1236,10 +1549,32 @@ export const DEMO_STUDENTS_LIST: DemoStudentProfile[] = [
     email: "nusrat.j@dc.edu.bd",
     phone: "+880 1912-887766",
     avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Nusrat",
-    balances: { availableBalance: 12000, walletBalance: 3500, totalDue: 6000, paidThisMonth: 4000, pendingAmount: 1500 },
-    donations: { totalDonated: 300, points: 3, rankClass: 12, rankDept: 12, rankInstitution: 45, rankNational: 310 },
+    balances: {
+      availableBalance: 12000,
+      walletBalance: 3500,
+      totalDue: 6000,
+      paidThisMonth: 4000,
+      pendingAmount: 1500,
+    },
+    donations: {
+      totalDonated: 300,
+      points: 3,
+      rankClass: 12,
+      rankDept: 12,
+      rankInstitution: 45,
+      rankNational: 310,
+    },
     fees: [
-      { id: "fee-n1", title: "Admission & Departmental Fee", amount: 6000, originalAmount: 6000, dueDate: "2026-09-10", status: "overdue", category: "Tuition", description: "Overdue since Sept 10." },
+      {
+        id: "fee-n1",
+        title: "Admission & Departmental Fee",
+        amount: 6000,
+        originalAmount: 6000,
+        dueDate: "2026-09-10",
+        status: "overdue",
+        category: "Tuition",
+        description: "Overdue since Sept 10.",
+      },
     ],
     partialApplication: {
       id: "APP-7741",
@@ -1261,11 +1596,37 @@ export const DEMO_STUDENTS_LIST: DemoStudentProfile[] = [
       changeRequestNotes: "Please re-upload a clearer scan of guardian signature.",
     },
     transactions: [
-      { id: "TXN-N401", title: "Partial Payment Submission Fee", date: "2026-09-22 09:05 AM", amount: 0, type: "fee_payment", status: "Pending", method: "bKash Mobile Wallet", referenceId: "APP-7741-SUB", receiptNumber: "REC-N7741" },
+      {
+        id: "TXN-N401",
+        title: "Partial Payment Submission Fee",
+        date: "2026-09-22 09:05 AM",
+        amount: 0,
+        type: "fee_payment",
+        status: "Pending",
+        method: "bKash Mobile Wallet",
+        referenceId: "APP-7741-SUB",
+        receiptNumber: "REC-N7741",
+      },
     ],
     notifications: [
-      { id: "n-n1", title: "Emergency Overdue Alert", message: "Admission & Departmental Fee (৳6,000) is overdue!", date: "Yesterday", type: "error", read: false, category: "fee" },
-      { id: "n-n2", title: "Action Required: Application Feedback", message: "Admin requested changes on APP-7741: 'Please re-upload clearer signature.'", date: "2 days ago", type: "warning", read: false, category: "application" },
+      {
+        id: "n-n1",
+        title: "Emergency Overdue Alert",
+        message: "Admission & Departmental Fee (৳6,000) is overdue!",
+        date: "Yesterday",
+        type: "error",
+        read: false,
+        category: "fee",
+      },
+      {
+        id: "n-n2",
+        title: "Action Required: Application Feedback",
+        message: "Admin requested changes on APP-7741: 'Please re-upload clearer signature.'",
+        date: "2 days ago",
+        type: "warning",
+        read: false,
+        category: "application",
+      },
     ],
   },
   {
@@ -1279,10 +1640,32 @@ export const DEMO_STUDENTS_LIST: DemoStudentProfile[] = [
     email: "farhan.a@sust.edu",
     phone: "+880 1611-445566",
     avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Farhan",
-    balances: { availableBalance: 45000, walletBalance: 15000, totalDue: 3500, paidThisMonth: 9000, pendingAmount: 0 },
-    donations: { totalDonated: 1800, points: 18, rankClass: 2, rankDept: 2, rankInstitution: 10, rankNational: 64 },
+    balances: {
+      availableBalance: 45000,
+      walletBalance: 15000,
+      totalDue: 3500,
+      paidThisMonth: 9000,
+      pendingAmount: 0,
+    },
+    donations: {
+      totalDonated: 1800,
+      points: 18,
+      rankClass: 2,
+      rankDept: 2,
+      rankInstitution: 10,
+      rankNational: 64,
+    },
     fees: [
-      { id: "fee-f1", title: "Final Year Thesis Defense Fee", amount: 3500, originalAmount: 3500, dueDate: "2026-10-15", status: "pending_partial", category: "Exam", description: "Pending Head review for 50% split." },
+      {
+        id: "fee-f1",
+        title: "Final Year Thesis Defense Fee",
+        amount: 3500,
+        originalAmount: 3500,
+        dueDate: "2026-10-15",
+        status: "pending_partial",
+        category: "Exam",
+        description: "Pending Head review for 50% split.",
+      },
     ],
     partialApplication: {
       id: "APP-5510",
@@ -1304,10 +1687,28 @@ export const DEMO_STUDENTS_LIST: DemoStudentProfile[] = [
       adminNotes: "GPA 3.95 high standing. Verified and forwarded to Head.",
     },
     transactions: [
-      { id: "TXN-F501", title: "Neo Wallet Balance Top-Up", date: "2026-09-24 01:45 PM", amount: 15000, type: "wallet", status: "Success", method: "bKash Mobile Wallet", referenceId: "BK-551029", receiptNumber: "REC-F5510" },
+      {
+        id: "TXN-F501",
+        title: "Neo Wallet Balance Top-Up",
+        date: "2026-09-24 01:45 PM",
+        amount: 15000,
+        type: "wallet",
+        status: "Success",
+        method: "bKash Mobile Wallet",
+        referenceId: "BK-551029",
+        receiptNumber: "REC-F5510",
+      },
     ],
     notifications: [
-      { id: "n-f1", title: "Application Forwarded to Head", message: "Admin forwarded your partial request APP-5510 to Executive Head.", date: "1 day ago", type: "info", read: false, category: "application" },
+      {
+        id: "n-f1",
+        title: "Application Forwarded to Head",
+        message: "Admin forwarded your partial request APP-5510 to Executive Head.",
+        date: "1 day ago",
+        type: "info",
+        read: false,
+        category: "application",
+      },
     ],
   },
   {
@@ -1321,17 +1722,67 @@ export const DEMO_STUDENTS_LIST: DemoStudentProfile[] = [
     email: "anika.t@buet.ac.bd",
     phone: "+880 1512-334455",
     avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Anika",
-    balances: { availableBalance: 29400, walletBalance: 8200, totalDue: 1500, paidThisMonth: 15000, pendingAmount: 0 },
-    donations: { totalDonated: 1500, points: 15, rankClass: 5, rankDept: 5, rankInstitution: 22, rankNational: 98 },
+    balances: {
+      availableBalance: 29400,
+      walletBalance: 8200,
+      totalDue: 1500,
+      paidThisMonth: 15000,
+      pendingAmount: 0,
+    },
+    donations: {
+      totalDonated: 1500,
+      points: 15,
+      rankClass: 5,
+      rankDept: 5,
+      rankInstitution: 22,
+      rankNational: 98,
+    },
     fees: [
-      { id: "fee-a1", title: "Digital Library & Journal License Fee", amount: 1500, originalAmount: 1500, dueDate: "2026-10-10", status: "due", category: "Library", description: "Access to IEEE & ScienceDirect journals." },
+      {
+        id: "fee-a1",
+        title: "Digital Library & Journal License Fee",
+        amount: 1500,
+        originalAmount: 1500,
+        dueDate: "2026-10-10",
+        status: "due",
+        category: "Library",
+        description: "Access to IEEE & ScienceDirect journals.",
+      },
     ],
     transactions: [
-      { id: "TXN-A601", title: "Semester Tuition Payment", date: "2026-09-15 10:00 AM", amount: 15000, type: "fee_payment", status: "Success", method: "Nagad Mobile Wallet", referenceId: "NG-772109", receiptNumber: "REC-A7721" },
-      { id: "TXN-A602", title: "Welfare Contribution", date: "2026-09-20 04:00 PM", amount: 1500, type: "donation", status: "Success", method: "bKash Mobile Wallet", referenceId: "DON-A1500", receiptNumber: "REC-DON-A602" },
+      {
+        id: "TXN-A601",
+        title: "Semester Tuition Payment",
+        date: "2026-09-15 10:00 AM",
+        amount: 15000,
+        type: "fee_payment",
+        status: "Success",
+        method: "Nagad Mobile Wallet",
+        referenceId: "NG-772109",
+        receiptNumber: "REC-A7721",
+      },
+      {
+        id: "TXN-A602",
+        title: "Welfare Contribution",
+        date: "2026-09-20 04:00 PM",
+        amount: 1500,
+        type: "donation",
+        status: "Success",
+        method: "bKash Mobile Wallet",
+        referenceId: "DON-A1500",
+        receiptNumber: "REC-DON-A602",
+      },
     ],
     notifications: [
-      { id: "n-a1", title: "Upcoming Library Fee Due", message: "Digital Library Fee (৳1,500) due on October 10.", date: "4 days ago", type: "warning", read: true, category: "fee" },
+      {
+        id: "n-a1",
+        title: "Upcoming Library Fee Due",
+        message: "Digital Library Fee (৳1,500) due on October 10.",
+        date: "4 days ago",
+        type: "warning",
+        read: true,
+        category: "fee",
+      },
     ],
   },
 ];
@@ -1358,9 +1809,9 @@ export const storeActions = {
     payload.students.forEach((item, index) => {
       const newStudent: StudentRecord = {
         id: "st-imp-" + Date.now() + "-" + index,
-      name: item.name,
-      studentId: item.studentId,
-      ...(item.roll ? { roll: item.roll } : {}),
+        name: item.name,
+        studentId: item.studentId,
+        ...(item.roll ? { roll: item.roll } : {}),
         department: item.department || "CSE",
         classYear: item.classYear || "1st Year",
         section: item.section || "Sec A",
@@ -1484,11 +1935,18 @@ export const storeActions = {
     return { ok: true, section: newSec };
   },
 
-  promoteCohort(payload: { sourceDept: string; sourceClassYear: string; sourceSemester: string; targetClassYear: string; targetSemester: string }) {
+  promoteCohort(payload: {
+    sourceDept: string;
+    sourceClassYear: string;
+    sourceSemester: string;
+    targetClassYear: string;
+    targetSemester: string;
+  }) {
     let count = 0;
     currentState.students.forEach((s) => {
       const deptMatch = payload.sourceDept === "all" || s.department === payload.sourceDept;
-      const classMatch = payload.sourceClassYear === "all" || s.classYear === payload.sourceClassYear;
+      const classMatch =
+        payload.sourceClassYear === "all" || s.classYear === payload.sourceClassYear;
       const semMatch = payload.sourceSemester === "all" || s.semester === payload.sourceSemester;
 
       if (deptMatch && classMatch && semMatch) {
@@ -1514,7 +1972,9 @@ export const storeActions = {
   },
 
   moveStudentSection(studentId: string, targetSection: string) {
-    const student = currentState.students.find((s) => s.id === studentId || s.studentId === studentId);
+    const student = currentState.students.find(
+      (s) => s.id === studentId || s.studentId === studentId,
+    );
     if (!student) return { ok: false, error: "Student record not found." };
 
     const oldSec = student.section;
@@ -1558,28 +2018,53 @@ export const storeActions = {
 
   activateSessionUser(user: CurrentSessionUser) {
     currentState.currentSessionUser = user;
-    if (user.role === "demo_controller") {
-      currentState.role = "admin";
-    } else {
-      currentState.role = user.role;
-    }
-    currentState.selectedInstitution.name = user.institutionName;
-    if (user.role === "student") {
-      const matchedDemoProfile = DEMO_STUDENTS_LIST.find(
-        (profile) => profile.email.toLowerCase() === user.email.toLowerCase(),
-      );
-      const profile = matchedDemoProfile ?? DEMO_STUDENTS_LIST[0];
-      if (profile) {
-        this.switchDemoStudent(profile.studentId);
-        // Keep the authenticated identity authoritative even when a legacy
-        // fixture is used for dashboard content.
-        currentState.studentProfile.name = user.fullName;
-        currentState.studentProfile.email = user.email;
+    currentState.role = user.role === "demo_controller" ? "admin" : user.role;
+    currentState.selectedInstitution = {
+      name: user.institutionName,
+      type: "Academic Institution",
+      location: "",
+      logo: "🏛️",
+      verified: true,
+    };
+
+    if (user.isDemoUser) {
+      if (user.role === "student") {
+        const profile = DEMO_STUDENTS_LIST.find(
+          (candidate) => candidate.email.toLowerCase() === user.email.toLowerCase(),
+        );
+        if (profile) this.switchDemoStudent(profile.studentId);
       }
+      saveState();
+      return;
     }
+
+    // Real sessions start without local demo fixtures.
+    currentState.studentProfile = {
+      name: user.fullName,
+      studentId: user.studentId ?? "",
+      institution: user.institutionName,
+      department: user.department ?? "",
+      classSection: [user.classYear, user.semester, user.section].filter(Boolean).join(" / "),
+      session: user.sessionYear ?? "",
+      email: user.email,
+      phone: user.phone ?? "",
+      avatar: user.avatarUrl ?? "",
+      isVerified: user.isVerified ?? false,
+    };
+    currentState.balances = { availableBalance: 0, walletBalance: 0, totalDue: 0, paidThisMonth: 0, pendingAmount: 0 };
+    currentState.paymentMethods = [];
+    currentState.fees = [];
+    currentState.partialApplications = [];
+    currentState.transactions = [];
+    currentState.notifications = [];
+    currentState.demoEmailLogs = [];
+    currentState.auditLogs = [];
+    currentState.escalations = [];
+    currentState.students = [];
+    currentState.academicStructure = { departments: [], classes: [], sections: [] };
+    currentState.donations = { totalDonated: 0, points: 0, rankClass: 0, rankDept: 0, rankInstitution: 0, rankNational: 0 };
     saveState();
   },
-
   clearSessionUser() {
     currentState.currentSessionUser = null;
     currentState.isSessionVerified = false;
@@ -1626,11 +2111,17 @@ export const storeActions = {
       currentState.notifications = JSON.parse(JSON.stringify(profile.notifications));
     }
     if (profile.partialApplication) {
-      const existingIdx = currentState.partialApplications.findIndex((a) => a.studentId === profile.studentId);
+      const existingIdx = currentState.partialApplications.findIndex(
+        (a) => a.studentId === profile.studentId,
+      );
       if (existingIdx >= 0) {
-        currentState.partialApplications[existingIdx] = JSON.parse(JSON.stringify(profile.partialApplication));
+        currentState.partialApplications[existingIdx] = JSON.parse(
+          JSON.stringify(profile.partialApplication),
+        );
       } else {
-        currentState.partialApplications.unshift(JSON.parse(JSON.stringify(profile.partialApplication)));
+        currentState.partialApplications.unshift(
+          JSON.parse(JSON.stringify(profile.partialApplication)),
+        );
       }
     }
 
@@ -1661,10 +2152,15 @@ export const storeActions = {
     saveState();
   },
 
-  updateStudentProfile(dataOrStudentId: string | Partial<NeoState["studentProfile"]>, updates?: Partial<StudentRecord>) {
+  updateStudentProfile(
+    dataOrStudentId: string | Partial<NeoState["studentProfile"]>,
+    updates?: Partial<StudentRecord>,
+  ) {
     if (typeof dataOrStudentId === "string") {
       const studentId = dataOrStudentId;
-      const student = currentState.students.find((s) => s.id === studentId || s.studentId === studentId);
+      const student = currentState.students.find(
+        (s) => s.id === studentId || s.studentId === studentId,
+      );
       if (!student) return { ok: false, error: "Student profile not found." };
 
       Object.assign(student, updates || {});
@@ -1744,13 +2240,13 @@ export const storeActions = {
 
   /** Mark all notifications as read */
   markAllNotificationsRead() {
-    currentState.notifications = currentState.notifications.map(n => ({ ...n, read: true }));
+    currentState.notifications = currentState.notifications.map((n) => ({ ...n, read: true }));
     saveState();
   },
 
   /** Mark a single notification as read */
   markNotificationRead(id: string) {
-    const idx = currentState.notifications.findIndex(n => n.id === id);
+    const idx = currentState.notifications.findIndex((n) => n.id === id);
     if (idx !== -1) {
       const notif = currentState.notifications[idx];
       if (notif) notif.read = true;
@@ -1759,14 +2255,19 @@ export const storeActions = {
   },
 
   /** Add a notification visible to the notification bell */
-  addNotification(notif: { title: string; message: string; type: NotificationItem["type"]; category?: NotificationItem["category"] }) {
+  addNotification(notif: {
+    title: string;
+    message: string;
+    type: NotificationItem["type"];
+    category?: NotificationItem["category"];
+  }) {
     const entry: NotificationItem = {
-      id:      "notif-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
-      title:   notif.title,
+      id: "notif-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+      title: notif.title,
       message: notif.message,
-      date:    "Just now",
-      type:    notif.type,
-      read:    false,
+      date: "Just now",
+      type: notif.type,
+      read: false,
     };
     if (notif.category !== undefined) entry.category = notif.category;
     currentState.notifications.unshift(entry);
@@ -1877,23 +2378,14 @@ export const storeActions = {
       signatureDocUrl: data.signatureDocUrl || "Signature-Doc.png",
       aiMatchScore: score,
       aiMatchStatus: matchStatus,
-      status: isAutoApproved ? "approved_head" : "pending_admin",
+      status: "pending_admin",
       submittedAt: new Date().toLocaleString("en-US", { dateStyle: "short", timeStyle: "short" }),
-      ...(isAutoApproved
-        ? {
-            approvedAmount: data.requestedAmount,
-            remainingAmount: Math.max(0, targetFee.amount - data.requestedAmount),
-            newDeadline: "2026-11-15",
-            headNotes: "Auto-Approved by AI Financial Plan Engine (Score ≥ 90%). Installment 1 unlocked.",
-          }
-        : {}),
     };
 
     currentState.partialApplications.unshift(newApp);
 
-    if (isAutoApproved) {
-      targetFee.status = "partial_approved";
-      targetFee.approvedPartialAmount = data.requestedAmount;
+    if (matchStatus === "Signature Match") {
+      targetFee.status = "pending_partial";
       targetFee.partialAllowed = true;
     } else {
       targetFee.status = "pending_partial";
@@ -1901,23 +2393,19 @@ export const storeActions = {
 
     currentState.notifications.unshift({
       id: "notif-" + Date.now(),
-      title: isAutoApproved ? "Partial Payment Auto-Approved! 🎉" : "Partial Payment Submitted",
-      message: isAutoApproved
-        ? `Your repayment plan scored ≥90%! Application ${appId} is auto-approved. Pay Installment 1 of ৳${data.requestedAmount.toLocaleString()} now.`
-        : `Your application ${appId} for ৳${data.requestedAmount.toLocaleString()} is under Admin review.`,
+      title: "Partial Payment Submitted",
+      message: `Your application ${appId} for ৳${data.requestedAmount.toLocaleString()} is under Admin review.`,
       date: "Just now",
-      type: isAutoApproved ? "success" : "info",
+      type: "info",
       read: false,
     });
 
     currentState.auditLogs.unshift({
       id: "log-" + Date.now(),
-      actor: isAutoApproved ? "AI Financial Plan Engine" : currentState.studentProfile.name,
-      role: isAutoApproved ? "System" : "Student",
-      action: isAutoApproved ? "Auto-Approved Partial Payment" : "Submitted Partial Payment Application",
-      details: isAutoApproved
-        ? `App ${appId} auto-approved (Plan score ≥90%). Unlocked ৳${data.requestedAmount} installment for ${targetFee.title}.`
-        : `App ${appId} for ${targetFee.title}. Requested: ৳${data.requestedAmount}. AI Similarity: ${score}%`,
+      actor: currentState.studentProfile.name,
+      role: "Student",
+      action: "Submitted Partial Payment Application",
+      details: `App ${appId} for ${targetFee.title}. Requested: ৳${data.requestedAmount}. AI Similarity: ${score}%`,
       timestamp: new Date().toLocaleString(),
     });
 
@@ -1993,7 +2481,7 @@ export const storeActions = {
     appId: string,
     customApprovedAmount?: number,
     customNewDeadline?: string,
-    headNotes?: string
+    headNotes?: string,
   ) {
     const app = currentState.partialApplications.find((a) => a.id === appId);
     if (!app) return;
@@ -2059,7 +2547,10 @@ export const storeActions = {
 
     currentState.auditLogs.unshift({
       id: "log-" + Date.now(),
-      actor: requestedBy === "Admin" ? "Admin (Refat Rahman)" : "Head / Director (Prof. Dr. M. A. Karim)",
+      actor:
+        requestedBy === "Admin"
+          ? "Admin (Refat Rahman)"
+          : "Head / Director (Prof. Dr. M. A. Karim)",
       role: requestedBy,
       action: "Requested Application Changes",
       details: `App ${appId} for ${app.studentName}. Feedback: "${notes}"`,
@@ -2093,7 +2584,8 @@ export const storeActions = {
 
     currentState.auditLogs.unshift({
       id: "log-" + Date.now(),
-      actor: rejectedBy === "Admin" ? "Admin (Refat Rahman)" : "Head / Director (Prof. Dr. M. A. Karim)",
+      actor:
+        rejectedBy === "Admin" ? "Admin (Refat Rahman)" : "Head / Director (Prof. Dr. M. A. Karim)",
       role: rejectedBy,
       action: "Rejected Partial Payment Application",
       details: `App ${appId} for ${app.studentName}. Reason: "${rejectionReason}"`,
@@ -2126,7 +2618,10 @@ export const storeActions = {
     if (earnedPoints > 0) {
       currentState.donations.rankClass = Math.max(1, currentState.donations.rankClass - 1);
       currentState.donations.rankDept = Math.max(1, currentState.donations.rankDept - 1);
-      currentState.donations.rankInstitution = Math.max(1, currentState.donations.rankInstitution - 2);
+      currentState.donations.rankInstitution = Math.max(
+        1,
+        currentState.donations.rankInstitution - 2,
+      );
       currentState.donations.rankNational = Math.max(1, currentState.donations.rankNational - 5);
     }
 
@@ -2251,11 +2746,17 @@ export const storeActions = {
 
     let count = 0;
     currentState.students.forEach((s) => {
-      const matchId = !data.targetStudentIds || data.targetStudentIds.length === 0 || data.targetStudentIds.includes(s.id);
-      const matchDept = !data.department || data.department === "all" || s.department === data.department;
-      const matchClass = !data.classYear || data.classYear === "all" || s.classYear === data.classYear;
+      const matchId =
+        !data.targetStudentIds ||
+        data.targetStudentIds.length === 0 ||
+        data.targetStudentIds.includes(s.id);
+      const matchDept =
+        !data.department || data.department === "all" || s.department === data.department;
+      const matchClass =
+        !data.classYear || data.classYear === "all" || s.classYear === data.classYear;
       const matchSection = !data.section || data.section === "all" || s.section === data.section;
-      const matchSemester = !data.semester || data.semester === "all" || s.semester === data.semester;
+      const matchSemester =
+        !data.semester || data.semester === "all" || s.semester === data.semester;
 
       if (matchId && matchDept && matchClass && matchSection && matchSemester) {
         s.totalDues += data.amount;
@@ -2288,7 +2789,15 @@ export const storeActions = {
   },
 
   /** Bulk import students from Excel file preview */
-  importStudents(list: Array<{ name: string; studentId: string; department: string; classSection: string; email: string }>) {
+  importStudents(
+    list: Array<{
+      name: string;
+      studentId: string;
+      department: string;
+      classSection: string;
+      email: string;
+    }>,
+  ) {
     list.forEach((item, index) => {
       currentState.students.unshift({
         id: "st-imp-" + Date.now() + "-" + index,
@@ -2325,7 +2834,7 @@ export const storeActions = {
 
   // markAllNotificationsRead is defined above (line ~1746)
 
-    createEscalation(subject: string, initialUserMessage: string) {
+  createEscalation(subject: string, initialUserMessage: string) {
     const ticketId = "ESC-" + Math.floor(1000 + Math.random() * 9000);
     const now = new Date().toLocaleString([], { dateStyle: "short", timeStyle: "short" });
     const newTicket: EscalationTicket = {
@@ -2385,7 +2894,8 @@ export const storeActions = {
     if (!ticket) return { ok: false, error: "Ticket not found." };
 
     const now = new Date().toLocaleString([], { dateStyle: "short", timeStyle: "short" });
-    const senderName = senderRole === "admin" ? "Admin (Refat Rahman)" : currentState.studentProfile.name;
+    const senderName =
+      senderRole === "admin" ? "Admin (Refat Rahman)" : currentState.studentProfile.name;
 
     ticket.messages.push({
       id: "m-" + Date.now(),
@@ -2450,7 +2960,8 @@ export const storeActions = {
     currentState.notifications.unshift(newNotif);
 
     // 2. Email Service Abstraction (Log demo fallback if provider not connected)
-    const emailTo = payload.recipientEmail || currentState.studentProfile.email || "student@neocash.ai";
+    const emailTo =
+      payload.recipientEmail || currentState.studentProfile.email || "student@neocash.ai";
     const emailName = payload.recipientName || currentState.studentProfile.name || "Student";
     const emailLog: DemoEmailLog = {
       id: "email-" + Date.now() + "-" + Math.floor(Math.random() * 100),
@@ -2554,8 +3065,7 @@ export const storeActions = {
     return { ok: true, count: generatedCount };
   },
 
-
-    resetDemoState() {
+  resetDemoState() {
     currentState = JSON.parse(JSON.stringify(INITIAL_STATE));
     saveState();
   },

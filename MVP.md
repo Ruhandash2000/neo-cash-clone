@@ -9,8 +9,9 @@ This document specifies the complete **Minimum Viable Product (MVP)** for **Neo 
 ## 1. MVP Feature Matrix by Role
 
 ### 1.1 Student Portal Features
-- **Passkey / WebAuthn Biometric Authentication:** Fingerprint/FaceID login with fallback demo switcher.
-- **Institution Discovery & Verification:** Institution selection with official verified badge (`Dhaka City College • Verified 🏛️`).
+
+- **Authentication & Security:** Supabase Auth with Google OAuth SSO, Email/Password login, and Passkey/WebAuthn Biometric Authentication with fallback demo switcher.
+- **Institution Discovery & Verification:** Institution selection with official verified badge (`Dhaka City College • Verified 🏛️`), including Student ID / Registration Number collection and multi-step onboarding.
 - **Digital Wallet:** Available & Wallet balance management with mobile banking top-ups (bKash, Nagad, Rocket) and credit card processing (Visa/Mastercard).
 - **Fee Obligations Dashboard:** Itemized listing of tuition, lab, evaluation, library, and hostel dues with deadline alerts.
 - **Partial Payment Application & AI Check:**
@@ -22,6 +23,7 @@ This document specifies the complete **Minimum Viable Product (MVP)** for **Neo 
 - **Neo AI Financial Assistant & Support Escalation:** Interactive chat assistant with human support ticket escalation to Admin controllers.
 
 ### 1.2 Admin Operations Portal Features
+
 - **Operations Center Dashboard:** Financial solvency overview, collection rate gauge (82.4%), total outstanding (৳1.48M), and revenue collection trend trajectory.
 - **6-Dimension Student Directory:**
   - Multi-field search (Name, Student ID, Email, Dept).
@@ -36,6 +38,7 @@ This document specifies the complete **Minimum Viable Product (MVP)** for **Neo 
 - **Human Support Escalation Queue:** Review, reply to, and resolve student support tickets escalated from the AI Assistant.
 
 ### 1.3 Executive Head Portal Features
+
 - **Executive Command Dashboard:** High-level institutional financial health, collection rate, pending decisions count, and financial overview designed for executive leadership.
 - **10-Point Hardship Approval Center:** Comprehensive dossier modal displaying:
   1. Student Identity & CGPA Standing
@@ -108,32 +111,32 @@ This document specifies the complete **Minimum Viable Product (MVP)** for **Neo 
 
 All state mutations occur synchronously in `useNeoStore` (`src/lib/neo-cash-store.ts`) and persist to `localStorage` under key `neo_cash_state_v1`:
 
-| Triggering Action | Mutated State Attributes | Target Role Impact |
-| :--- | :--- | :--- |
-| **Admin Fee Assignment** | `fees`, `students.totalDues`, `students.feeStatus`, `notifications`, `auditLogs` | Student sees new fee obligation & updated total due. |
-| **Head Partial Approval** | `partialApplications.status`, `fees.status`, `fees.amount`, `notifications`, `auditLogs` | Student fee unlocks Installment 1 button. |
-| **Fee Payment Execution** | `balances`, `fees`, `transactions`, `notifications`, `auditLogs` | Wallet balance updated, receipt created, fee marked paid. |
-| **Welfare Donation** | `balances`, `donations`, `transactions`, `notifications`, `auditLogs` | Points awarded (1 pt / ৳100), leaderboard re-ranked. |
-| **Student Profile Edit** | `students`, `studentProfile`, `auditLogs` | Admin directory & dossier updated instantly. |
+| Triggering Action         | Mutated State Attributes                                                                 | Target Role Impact                                        |
+| :------------------------ | :--------------------------------------------------------------------------------------- | :-------------------------------------------------------- |
+| **Admin Fee Assignment**  | `fees`, `students.totalDues`, `students.feeStatus`, `notifications`, `auditLogs`         | Student sees new fee obligation & updated total due.      |
+| **Head Partial Approval** | `partialApplications.status`, `fees.status`, `fees.amount`, `notifications`, `auditLogs` | Student fee unlocks Installment 1 button.                 |
+| **Fee Payment Execution** | `balances`, `fees`, `transactions`, `notifications`, `auditLogs`                         | Wallet balance updated, receipt created, fee marked paid. |
+| **Welfare Donation**      | `balances`, `donations`, `transactions`, `notifications`, `auditLogs`                    | Points awarded (1 pt / ৳100), leaderboard re-ranked.      |
+| **Student Profile Edit**  | `students`, `studentProfile`, `auditLogs`                                                | Admin directory & dossier updated instantly.              |
 
 ---
 
 ## 4. Notification Event Catalog (12 Events)
 
-| Event Type | Event Title | Default Target Role | Category |
-| :--- | :--- | :--- | :--- |
-| `login` | Security Alert: Login Detected | Student / Admin / Head | `institution` |
-| `fee_assigned` | New Fee Assigned | Student | `fee` |
-| `fee_reminder` | Weekly Fee Reminder | Student | `fee` |
-| `payment_success` | Payment Successful Confirmation | Student | `payment` |
-| `payment_failure` | Payment Attempt Failed | Student | `payment` |
-| `deadline_approaching` | Near-Deadline Alert | Student | `fee` |
-| `deadline_missed` | Missed Payment Deadline Notice | Student | `fee` |
-| `partial_payment_submitted` | Application Received | Admin | `application` |
-| `admin_reviewed` | Admin Review Completed | Head | `application` |
-| `head_approved` | Head Approval Granted | Student | `application` |
-| `head_rejected` | Partial Application Rejected | Student | `application` |
-| `donation_completed` | Welfare Contribution Completed | Student | `payment` |
+| Event Type                  | Event Title                     | Default Target Role    | Category      |
+| :-------------------------- | :------------------------------ | :--------------------- | :------------ |
+| `login`                     | Security Alert: Login Detected  | Student / Admin / Head | `institution` |
+| `fee_assigned`              | New Fee Assigned                | Student                | `fee`         |
+| `fee_reminder`              | Weekly Fee Reminder             | Student                | `fee`         |
+| `payment_success`           | Payment Successful Confirmation | Student                | `payment`     |
+| `payment_failure`           | Payment Attempt Failed          | Student                | `payment`     |
+| `deadline_approaching`      | Near-Deadline Alert             | Student                | `fee`         |
+| `deadline_missed`           | Missed Payment Deadline Notice  | Student                | `fee`         |
+| `partial_payment_submitted` | Application Received            | Admin                  | `application` |
+| `admin_reviewed`            | Admin Review Completed          | Head                   | `application` |
+| `head_approved`             | Head Approval Granted           | Student                | `application` |
+| `head_rejected`             | Partial Application Rejected    | Student                | `application` |
+| `donation_completed`        | Welfare Contribution Completed  | Student                | `payment`     |
 
 ---
 

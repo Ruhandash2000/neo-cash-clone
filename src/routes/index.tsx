@@ -1,12 +1,14 @@
 /**
  * Main Landing Page Route (`/`)
- * 
+ *
  * Features dual full-screen hero sections (Purple and Green themes),
  * smooth scroll snapping, keyboard and touch gesture navigation,
  * English/Bangla language switching, and the login modal trigger.
  */
 
 import { createFileRoute } from "@tanstack/react-router";
+import Lenis from "lenis";
+import "lenis/dist/lenis.css";
 import { useEffect, useRef, useState } from "react";
 
 import { HomeSections } from "@/components/home-sections";
@@ -18,11 +20,16 @@ import greenLogo from "../assets/neo-green-logo.png";
 
 // Define TanStack Start Route configuration with search validation & meta headers
 export const Route = createFileRoute("/")({
-  validateSearch: (search: Record<string, unknown>): { login?: boolean; signup?: boolean; view?: "login" | "biometric" | "signup" } => {
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { login?: boolean; signup?: boolean; view?: "login" | "biometric" | "signup" } => {
     const res: { login?: boolean; signup?: boolean; view?: "login" | "biometric" | "signup" } = {};
     if (search["login"] === true || search["login"] === "true") res.login = true;
     if (search["signup"] === true || search["signup"] === "true") res.signup = true;
-    if (typeof search["view"] === "string" && ["login", "biometric", "signup"].includes(search["view"])) {
+    if (
+      typeof search["view"] === "string" &&
+      ["login", "biometric", "signup"].includes(search["view"])
+    ) {
       res.view = search["view"] as "login" | "biometric" | "signup";
     }
     return res;
@@ -32,7 +39,8 @@ export const Route = createFileRoute("/")({
       { title: "Neo Cashless — Intelligent Financial Ecosystem" },
       {
         name: "description",
-        content: "Neo Cash AI transforms institutional finance with AI, biometric security, and automated digital transactions.",
+        content:
+          "Neo Cash AI transforms institutional finance with AI, biometric security, and automated digital transactions.",
       },
       { property: "og:title", content: "Neo Cashless — Intelligent Financial Ecosystem" },
       {
@@ -52,16 +60,42 @@ export const Route = createFileRoute("/")({
 const content = {
   en: {
     intro: "Neo Cash AI",
-    heading: <>Intelligent <span>Cashless</span><br />Financial Ecosystem</>,
-    body: <>Transforming institutional finance with AI,<br className="hidden sm:block" /> biometric security, and fully automated<br className="hidden sm:block" /> digital transactions.<br />Fast. Secure. Transparent. Paperless.</>,
+    heading: (
+      <>
+        Intelligent <span>Cashless</span>
+        <br />
+        Financial Ecosystem
+      </>
+    ),
+    body: (
+      <>
+        Transforming institutional finance with AI,
+        <br className="hidden sm:block" /> biometric security, and fully automated
+        <br className="hidden sm:block" /> digital transactions.
+        <br />
+        Fast. Secure. Transparent. Paperless.
+      </>
+    ),
     how: "How To Use",
     home: "Home",
     login: "Login",
   },
   bn: {
     intro: "নিও ক্যাশ এআই",
-    heading: <>বুদ্ধিমান <span>ক্যাশলেস</span><br />আর্থিক ইকোসিস্টেম</>,
-    body: <>এআই, বায়োমেট্রিক নিরাপত্তা এবং সম্পূর্ণ স্বয়ংক্রিয়<br className="hidden sm:block" /> ডিজিটাল লেনদেনের মাধ্যমে প্রাতিষ্ঠানিক অর্থায়নে রূপান্তর।<br />দ্রুত। নিরাপদ। স্বচ্ছ। কাগজবিহীন।</>,
+    heading: (
+      <>
+        বুদ্ধিমান <span>ক্যাশলেস</span>
+        <br />
+        আর্থিক ইকোসিস্টেম
+      </>
+    ),
+    body: (
+      <>
+        এআই, বায়োমেট্রিক নিরাপত্তা এবং সম্পূর্ণ স্বয়ংক্রিয় ডিজিটাল লেনদেনের মাধ্যমে প্রাতিষ্ঠানিক
+        অর্থায়নে রূপান্তর।
+        <span className="hero-tagline">দ্রুত। নিরাপদ। স্বচ্ছ। কাগজবিহীন।</span>
+      </>
+    ),
     how: "ব্যবহারবিধি",
     home: "হোম",
     login: "লগইন",
@@ -89,14 +123,51 @@ function NeoCashless() {
   const viewportRef = useRef<HTMLDivElement>(null);
   const sectionsRef = useRef<Array<HTMLElement | null>>([]);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const lenisRef = useRef<Lenis | null>(null);
   const [active, setActive] = useState(0);
   const [language, setLanguage] = useState<Language>("en");
+
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const lenis = new Lenis({
+      duration: 1.15,
+      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+      smoothWheel: true,
+      anchors: true,
+      autoRaf: true,
+    });
+    lenisRef.current = lenis;
+    return () => {
+      lenis.destroy();
+      lenisRef.current = null;
+    };
+  }, []);
+
+  const scrollToSection = (id: string) => {
+    const target = document.getElementById(id);
+    if (!target) return;
+    if (lenisRef.current) {
+      lenisRef.current.scrollTo(target, { duration: 1.1 });
+    } else {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
+  const scrollToHowItWorks = () => scrollToSection("how-to-use");
   const search = Route.useSearch();
   const [loginOpen, setLoginOpen] = useState(Boolean(search.login || search.signup || search.view));
   const [authView, setAuthView] = useState<"login" | "biometric" | "forgot" | "signup">(
-    search.signup ? "signup" : search.view || "login"
+    search.signup ? "signup" : search.view || "login",
   );
   const copy = content[language];
+
+  useEffect(() => {
+    if (loginOpen) {
+      lenisRef.current?.stop();
+    } else {
+      lenisRef.current?.start();
+    }
+  }, [loginOpen]);
 
   useEffect(() => {
     if (search.signup) {
@@ -128,10 +199,19 @@ function NeoCashless() {
   /** Smooth scroll to a specific slide index (0 = Purple, 1 = Green) */
   const goTo = (index: number) => {
     setActive(index);
+    const targetSection = sectionsRef.current[index];
+    if (targetSection) {
+      targetSection.scrollIntoView({
+        behavior: "smooth",
+        inline: "start",
+        block: "nearest",
+      });
+      return;
+    }
     const root = viewportRef.current;
     if (root) {
       root.scrollTo({
-        left: index * root.clientWidth,
+        left: Math.round(index * root.clientWidth),
         behavior: "smooth",
       });
     }
@@ -231,19 +311,39 @@ function NeoCashless() {
   }, [active]);
 
   return (
-    <main className={`neo-page neo-page--${active === 0 ? "purple" : "green"}`}>
+    <main
+      lang={language}
+      className={`neo-page neo-page--${active === 0 ? "purple" : "green"}${language === "bn" ? " neo-page--bn" : ""}`}
+    >
       <div className="neo-hero-shell" id="top">
         {/* Navigation Header */}
         <header className="neo-header">
-          <button className="neo-brand-button" onClick={() => goTo(0)} aria-label="Neo Cashless home">
+          <button
+            className="neo-brand-button"
+            onClick={() => goTo(0)}
+            aria-label="Neo Cashless home"
+          >
             <NeoLogo compact />
           </button>
           <nav className="neo-nav" aria-label="Main navigation">
             <button onClick={() => goTo(0)}>{copy.home}</button>
-            <div className="language-selector" aria-label="Language selector">
-              <button className={language === "en" ? "is-selected" : ""} onClick={() => setLanguage("en")}>Eng</button>
-              <span aria-hidden="true">|</span>
-              <button className={language === "bn" ? "is-selected" : ""} onClick={() => setLanguage("bn")}>বাংলা</button>
+            <div className="language-selector" role="group" aria-label="Language selector">
+              <button
+                type="button"
+                className={language === "en" ? "is-selected" : ""}
+                aria-pressed={language === "en"}
+                onClick={() => setLanguage("en")}
+              >
+                Eng
+              </button>
+              <button
+                type="button"
+                className={language === "bn" ? "is-selected" : ""}
+                aria-pressed={language === "bn"}
+                onClick={() => setLanguage("bn")}
+              >
+                বাংলা
+              </button>
             </div>
             <button onClick={() => setLoginOpen(true)}>{copy.login}</button>
           </nav>
@@ -259,18 +359,26 @@ function NeoCashless() {
           onPointerCancel={handlePointerUp}
         >
           <HeroSection
-            sectionRef={(node) => { sectionsRef.current[0] = node; }}
+            sectionRef={(node) => {
+              sectionsRef.current[0] = node;
+            }}
             theme="purple"
+            isActive={active === 0}
             illustration={purpleIllustration}
             illustrationAlt="Woman presenting a digital bank and cashless payments"
             copy={copy}
+            onOpenGuide={scrollToHowItWorks}
           />
           <HeroSection
-            sectionRef={(node) => { sectionsRef.current[1] = node; }}
+            sectionRef={(node) => {
+              sectionsRef.current[1] = node;
+            }}
             theme="green"
+            isActive={active === 1}
             illustration={greenIllustration}
             illustrationAlt="Person using a laptop surrounded by digital finance tools"
             copy={copy}
+            onOpenGuide={scrollToHowItWorks}
           />
         </div>
 
@@ -289,7 +397,12 @@ function NeoCashless() {
       </div>
 
       {/* Feature Sections & Auth Modal */}
-      <HomeSections theme={active === 0 ? "purple" : "green"} />
+      <HomeSections
+        theme={active === 0 ? "purple" : "green"}
+        language={language}
+        onGetStarted={() => setLoginOpen(true)}
+        onScrollToSection={scrollToSection}
+      />
       <LoginModal open={loginOpen} onClose={() => setLoginOpen(false)} initialView={authView} />
     </main>
   );
@@ -301,28 +414,38 @@ function NeoCashless() {
 function HeroSection({
   sectionRef,
   theme,
+  isActive,
   illustration,
   illustrationAlt,
   copy,
+  onOpenGuide,
 }: {
   sectionRef: (node: HTMLElement | null) => void;
   theme: "purple" | "green";
+  isActive: boolean;
   illustration: string;
   illustrationAlt: string;
   copy: (typeof content)[Language];
+  onOpenGuide: () => void;
 }) {
   return (
-    <section ref={sectionRef} data-slide={theme === "purple" ? 0 : 1} className={`hero hero--${theme}`}>
+    <section
+      ref={sectionRef}
+      data-slide={theme === "purple" ? 0 : 1}
+      className={`hero hero--${theme}`}
+    >
       <div className="hero-decoration" aria-hidden="true" />
       <div className="hero-inner">
         <div className="hero-copy">
           <p className="hero-intro">{copy.intro}</p>
-          <h1>{copy.heading}</h1>
+          {isActive ? <h1>{copy.heading}</h1> : <h2 className="hero-heading-alt">{copy.heading}</h2>}
           <p className="hero-description">{copy.body}</p>
-          <button className="how-button" onClick={() => window.alert("Neo Cashless usage guide is coming soon.")}>{copy.how}</button>
+          <button type="button" className="how-button" onClick={onOpenGuide}>
+            {copy.how}
+          </button>
         </div>
         <div className="hero-art">
-          <img src={illustration} alt={illustrationAlt} />
+          <img src={illustration} alt={illustrationAlt} width={592} height={460} />
         </div>
       </div>
     </section>

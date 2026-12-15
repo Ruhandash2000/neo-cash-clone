@@ -32,14 +32,22 @@ import { useState, useEffect } from "react";
 
 import { AIBus } from "@/components/ai/floating-ai";
 
-import { useNeoStore, Fee, Transaction } from "@/lib/neo-cash-store";
+import { useNeoStore, Fee, Transaction, PartialApplication } from "@/lib/neo-cash-store";
 
 import { DocumentUploadVerifier } from "@/components/verification/document-upload-verifier";
 
 import { generatePaymentReceipt } from "@/lib/receipt-generator";
 
-import { FeePaymentModal } from "@/components/payment/fee-payment-modal";
+import {
+  useSubmitPartialApplication,
+  useMyPartialApplications,
+  useMyWallet,
+  useMyFees,
+  useMyTransactions,
+} from "@/hooks/use-neo-data";
 
+import { FeePaymentModal } from "@/components/payment/fee-payment-modal";
+import { WalletTopUpModal } from "@/components/payment/wallet-topup-modal";
 
 import { StatusBadge } from "@/components/design-system/status-badge";
 
@@ -115,6 +123,48 @@ export function StudentPanel({
   onOpenReceipt: (txn: Transaction) => void;
 }) {
   const [store, actions] = useNeoStore();
+
+  const { mutate: submitPartial, isPending: isSubmittingPartial } = useSubmitPartialApplication();
+  const { data: dbApplications = [] } = useMyPartialApplications();
+  const partialApplications = dbApplications as unknown as PartialApplication[]; // map for ui components
+
+  const { data: walletData, isLoading: isLoadingWallet } = useMyWallet();
+  const { data: myFees = [], isLoading: isLoadingFees } = useMyFees();
+  const { data: myTransactions = [], isLoading: isLoadingTransactions } = useMyTransactions();
+
+  const realBalances = {
+    availableBalance: walletData?.available_balance ?? store.balances.availableBalance ?? 0,
+    walletBalance: walletData?.wallet_balance ?? store.balances.walletBalance ?? 0,
+    totalDue: myFees
+      .filter((f: Fee) => f.status === "due" || f.status === "overdue")
+      .reduce((sum: number, f: Fee) => sum + Number(f.amount), 0),
+    paidThisMonth: myTransactions
+      .filter((t: Record<string, unknown>) => {
+        const d = (t["date"] || t["occurred_at"] || t["created_at"]) as string | undefined;
+        return d && new Date(d).getMonth() === new Date().getMonth();
+      })
+      .reduce(
+        (sum: number, t: Record<string, unknown>) =>
+          sum + (Number(t["amount"]) > 0 ? Number(t["amount"]) : 0),
+        0,
+      ),
+    pendingAmount: partialApplications
+      .filter(
+        (a) =>
+          a.status === "submitted" || a.status === "pending_admin" || a.status === "forwarded_head",
+      )
+      .reduce((sum, a) => sum + Number(a.requestedAmount || 0), 0),
+  };
+
+  const [showTopUpModal, setShowTopUpModal] = useState(false);
+
+  const isDemoUser = store.currentSessionUser?.isDemoUser;
+
+  const displayFees = isDemoUser ? store.fees : (myFees as unknown as Fee[]);
+  const displayTxns = isDemoUser
+    ? store.transactions
+    : (myTransactions as unknown as Transaction[]);
+  const displayBalances = isDemoUser ? store.balances : realBalances;
 
   // Full Payment Modal State
 
@@ -329,83 +379,51 @@ export function StudentPanel({
     }
 
     const verScore = docVerificationResult?.similarityScore ?? (VERIFICATION_DEMO_MODE ? 96 : 0);
-    const isAutoApproved = verScore >= 90;
     const verVerdict =
       docVerificationResult?.verdict ?? (VERIFICATION_DEMO_MODE ? "verified" : "pending");
     const verId = docVerificationResult?.verificationId ?? tempAppId;
 
-    const res = actions.applyPartialPayment({
-      feeId: selectedPartialFee.id,
-      requestedAmount: Number(partialRequestedAmount),
-      reason: partialReason.trim(),
-      guardianName,
-      guardianPhone,
-      guardianIdDocUrl: VERIFICATION_DEMO_MODE
-        ? "demo://Guardian-NID-Doc.pdf"
-        : `verified:score=${verScore.toFixed(0)},verdict=${verVerdict}`,
-      signatureDocUrl: VERIFICATION_DEMO_MODE
-        ? "demo://Guardian-Signature.png"
-        : `verified:id=${verId}`,
-      autoApproved: isAutoApproved,
-      aiMatchScore: verScore,
-      aiMatchStatus: verScore >= 70 ? "Signature Match" : "Needs Review",
-    });
+    submitPartial(
+      {
+        feeId: selectedPartialFee.id,
+        institutionId: "inst_neo1", // Hardcoded or from store
+        userId: store.studentProfile.studentId, // We use studentId as auth userId in demo
+        studentName: store.studentProfile.name,
+        studentCollegeId: store.studentProfile.studentId,
+        feeTitle: selectedPartialFee.title,
+        originalAmount: selectedPartialFee.amount,
+        requestedAmount: Number(partialRequestedAmount),
+        reason: partialReason.trim(),
+        hardshipStatement: partialReason.trim(),
+        guardianName,
+        guardianPhone,
+        guardianNidDocPath: docVerificationResult?.verificationId || "demo-doc-1",
+        guardianSignaturePath: docVerificationResult?.verificationId || "demo-doc-2",
+        studentSignaturePath: docVerificationResult?.verificationId || "demo-doc-3",
+        aiMatchScore: verScore,
+      },
+      {
+        onSuccess: () => {
+          const demoTag = VERIFICATION_DEMO_MODE ? " [Demo Mode]" : "";
+          const reviewTag =
+            verVerdict === "manual_review" ? " (Pending manual review of signature)" : "";
+          const msg = `✅ Submitted!${reviewTag} Biometric signature verified at ${verScore.toFixed(0)}%. Admin notified for clearance.${demoTag}`;
 
-    if (res.ok) {
-      const demoTag = VERIFICATION_DEMO_MODE ? " [Demo Mode]" : "";
-      const reviewTag =
-        verVerdict === "manual_review" ? " (Pending manual review of signature)" : "";
-      const msg = isAutoApproved
-        ? `🎉 Auto-approved! Biometric signature verified at ${verScore.toFixed(0)}% (≥90% Auto-Approval threshold met)${demoTag}. Partial payment of ৳${Number(partialRequestedAmount).toLocaleString()} unlocked!`
-        : `✅ Submitted!${reviewTag} Biometric signature verified at ${verScore.toFixed(0)}%. Admin & Head notified for clearance.${demoTag}`;
+          setPartialSubmitMsg({ ok: true, text: msg });
+          setPartialReason("");
+          setAiScanResult(null);
+          setDocVerificationResult(null);
 
-      // ── Fire notification chain to admin / head / student ─────────────────
-      const studentName = store.studentProfile.name || "Student";
-      const feeTitle = selectedPartialFee.title || "Tuition Fee";
-      const amtStr = Number(partialRequestedAmount).toLocaleString("en-BD");
-
-      // Admin notification
-      actions.addNotification({
-        title: `📋 Partial Payment Request — ${studentName}`,
-        message: `${studentName} applied for partial payment of ৳${amtStr} for "${feeTitle}". AI signature score: ${verScore.toFixed(0)}%. ${isAutoApproved ? "Auto-approved ✅ — awaiting head confirmation." : "Requires your review before forwarding to head."}`,
-        type: isAutoApproved ? "success" : "warning",
-        category: "application",
-      });
-
-      // Head notification (only when auto-approved — otherwise admin must forward)
-      if (isAutoApproved) {
-        actions.addNotification({
-          title: `✅ Forward to Head — Partial Payment Approved`,
-          message: `${studentName}'s partial payment of ৳${amtStr} for "${feeTitle}" is auto-approved (score ${verScore.toFixed(0)}%). Please confirm to release payment access for the student.`,
-          type: "info",
-          category: "application",
-        });
-      }
-
-      // Student self-notification
-      actions.addNotification({
-        title: isAutoApproved
-          ? "🎉 Your Partial Payment Was Auto-Approved!"
-          : "✅ Application Submitted",
-        message: isAutoApproved
-          ? `Your partial payment of ৳${amtStr} for "${feeTitle}" was auto-approved. Once the head confirms, you will be able to pay the reduced amount.`
-          : `Your partial payment application for ৳${amtStr} was submitted. You will be notified here once admin reviews and approves it.`,
-        type: isAutoApproved ? "success" : "info",
-        category: "application",
-      });
-
-      setPartialSubmitMsg({ ok: true, text: msg });
-      setPartialReason("");
-      setAiScanResult(null);
-      setDocVerificationResult(null);
-
-      setTimeout(() => {
-        setSelectedPartialFee(null);
-        setPartialSubmitMsg(null);
-      }, 4000);
-    } else {
-      setPartialSubmitMsg({ ok: false, text: "Failed to submit. Please try again." });
-    }
+          setTimeout(() => {
+            setSelectedPartialFee(null);
+            setPartialSubmitMsg(null);
+          }, 4000);
+        },
+        onError: (err) => {
+          setPartialSubmitMsg({ ok: false, text: `Failed to submit: ${err.message}` });
+        },
+      },
+    );
   };
 
   const handleDonationSubmit = (e: React.FormEvent) => {
@@ -433,13 +451,13 @@ export function StudentPanel({
 
     // Live dynamic data from store
 
-    const unpaidFees = store.fees.filter((f) => f.status !== "paid");
+    const unpaidFees = displayFees.filter((f) => f.status !== "paid");
 
-    const primaryFee = unpaidFees[0] || store.fees[0];
+    const primaryFee = unpaidFees[0] || displayFees[0];
 
-    const latestTxn = store.transactions[0];
+    const latestTxn = displayTxns[0];
 
-    const activeApp = store.partialApplications.find(
+    const activeApp = partialApplications.find(
       (a) => a.studentId === store.studentProfile.studentId,
     );
 
@@ -522,7 +540,6 @@ export function StudentPanel({
       replyText = `Your digital receipt #${latestTxn?.receiptNumber || "REC-982104"} for ${latestTxn?.title || "Tuition Fee"} is cryptographically signed and stored in the institutional ledger.`;
 
       actions = [{ label: "View Digital Receipts 🧾", actionType: "view_receipts" }];
-
     } else if (q.includes("notice") || q.includes("policy") || q.includes("rule")) {
       replyText =
         "Notice from Financial Controller: Late fee penalties take effect 5 days after deadline. Hardship partial applications must be submitted prior to the due date for automatic hold on late fees.";
@@ -540,7 +557,7 @@ export function StudentPanel({
 
       actions = [{ label: "Submit Support Escalation 👤", actionType: "escalate_admin" }];
     } else {
-      replyText = `I understand you are inquiring about institutional processes. You currently have ${formatTaka(store.balances.totalDue, false)} total outstanding fees and ${formatTaka(store.balances.paidThisMonth, false)} in your wallet. How can I help you proceed?`;
+      replyText = `I understand you are inquiring about institutional processes. You currently have ${formatTaka(displayBalances.totalDue, false)} total outstanding fees and ${formatTaka(displayBalances.availableBalance, false)} in your wallet. How can I help you proceed?`;
 
       actions = [
         { label: "Apply for Partial Payment 📋", actionType: "apply_partial" },
@@ -590,13 +607,13 @@ export function StudentPanel({
     }, 600);
   };
 
-  const handleChatActionClick = (action: any) => {
+  const handleChatActionClick = (action: { actionType: string; feeId?: string }) => {
     if (action.actionType === "apply_partial") {
-      const targetFee = store.fees.find((f) => f.id === action.feeId) || store.fees[0];
+      const targetFee = displayFees.find((f) => f.id === action.feeId) || displayFees[0];
 
       if (targetFee) setSelectedPartialFee(targetFee);
     } else if (action.actionType === "pay_fee") {
-      const targetFee = store.fees.find((f) => f.id === action.feeId) || store.fees[0];
+      const targetFee = displayFees.find((f) => f.id === action.feeId) || displayFees[0];
 
       if (targetFee) setSelectedPayFee(targetFee);
     } else if (action.actionType === "view_receipts") {
@@ -650,20 +667,22 @@ export function StudentPanel({
     const unsub = AIBus.subscribe((action) => {
       if (action.type === "apply_partial") {
         const fee =
-          store.fees.find((f) => f.id === action.feeId) ||
-          store.fees.find((f) => f.status !== "paid") ||
-          store.fees[0];
+          displayFees.find((f) => f.id === action.feeId) ||
+          displayFees.find((f) => f.status !== "paid") ||
+          displayFees[0];
 
         if (fee) setSelectedPartialFee(fee);
       } else if (action.type === "pay_fee") {
         const fee =
-          store.fees.find((f) => f.id === action.feeId) ||
-          store.fees.find((f) => f.status !== "paid") ||
-          store.fees[0];
+          displayFees.find((f) => f.id === action.feeId) ||
+          displayFees.find((f) => f.status !== "paid") ||
+          displayFees[0];
 
         if (fee) setSelectedPayFee(fee);
       } else if (action.type === "escalate_admin") {
         setShowEscalateModal(true);
+      } else if (action.type === "topup_wallet") {
+        setShowTopUpModal(true);
       } else if (action.type === "view_fees") {
         setActiveTab("fees");
       } else if (action.type === "view_receipts") {
@@ -676,7 +695,7 @@ export function StudentPanel({
     };
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store.fees]);
+  }, [displayFees]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
@@ -708,7 +727,7 @@ export function StudentPanel({
                     letterSpacing: "-0.02em",
                   }}
                 >
-                  Good afternoon, {store.studentProfile.name.split(" ")[0]}
+                  Good afternoon, {store.studentProfile?.name?.split(" ")[0] || "Student"}
                 </h1>
 
                 <StatusBadge status="verified" customLabel="Verified Student" />
@@ -745,7 +764,7 @@ export function StudentPanel({
 
               className="ms-btn-primary"
 
-              onClick={() => setActiveTab("fees")}
+              onClick={() => setShowTopUpModal(true)}
 
               style={{
                 background: "var(--theme-color-900)",
@@ -832,7 +851,7 @@ export function StudentPanel({
                     fontFeatureSettings: "'tnum'",
                   }}
                 >
-                  {formatTaka(store.balances.totalDue, false)}
+                  {formatTaka(displayBalances.availableBalance, false)}
                 </span>
               </div>
 
@@ -849,7 +868,7 @@ export function StudentPanel({
                 <CheckCircle2 size={15} />
 
                 <span>
-                  Includes {formatTaka(store.balances.paidThisMonth, false)} in Total Paid This
+                  Includes {formatTaka(displayBalances.paidThisMonth, false)} in Total Paid This
                   Month
                 </span>
               </div>
@@ -902,7 +921,7 @@ export function StudentPanel({
                     fontFeatureSettings: "'tnum'",
                   }}
                 >
-                  {formatTaka(store.balances.totalDue, false)}
+                  {formatTaka(displayBalances.totalDue, false)}
                 </span>
               </div>
 
@@ -970,7 +989,12 @@ export function StudentPanel({
                     fontFeatureSettings: "'tnum'",
                   }}
                 >
-                  {formatTaka(store.balances.paidThisMonth || 12000, false)}
+                  {formatTaka(
+                    isDemoUser
+                      ? displayBalances.paidThisMonth || 12000
+                      : displayBalances.paidThisMonth,
+                    false,
+                  )}
                 </span>
               </div>
 
@@ -1026,7 +1050,12 @@ export function StudentPanel({
                     fontFeatureSettings: "'tnum'",
                   }}
                 >
-                  {formatTaka(store.balances.pendingAmount || 2000, false)}
+                  {formatTaka(
+                    isDemoUser
+                      ? displayBalances.pendingAmount || 2000
+                      : displayBalances.pendingAmount,
+                    false,
+                  )}
                 </span>
               </div>
 
@@ -1251,7 +1280,7 @@ export function StudentPanel({
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                {store.fees.slice(0, 3).map((fee) => (
+                {displayFees.slice(0, 3).map((fee) => (
                   <div
                     key={fee.id}
 
@@ -1344,7 +1373,7 @@ export function StudentPanel({
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                {store.transactions.slice(0, 3).map((txn) => (
+                {displayTxns.slice(0, 3).map((txn) => (
                   <div
                     key={txn.id}
 
@@ -1456,19 +1485,19 @@ export function StudentPanel({
         (() => {
           // Dynamic metrics calculations
 
-          const totalOutstanding = store.fees
+          const totalOutstanding = displayFees
 
             .filter((f) => f.status !== "paid")
 
             .reduce((acc, f) => acc + (f.approvedPartialAmount || f.amount), 0);
 
-          const paidThisTerm = store.fees
+          const paidThisTerm = displayFees
 
             .filter((f) => f.status === "paid")
 
             .reduce((acc, f) => acc + f.originalAmount, 0);
 
-          const upcomingFeesList = store.fees.filter(
+          const upcomingFeesList = displayFees.filter(
             (f) => f.status === "due" || f.status === "partial_approved",
           );
 
@@ -1480,27 +1509,27 @@ export function StudentPanel({
             0,
           );
 
-          const overdueFeesList = store.fees.filter((f) => f.status === "overdue");
+          const overdueFeesList = displayFees.filter((f) => f.status === "overdue");
 
           const overdueCount = overdueFeesList.length;
 
           const overdueAmount = overdueFeesList.reduce((acc, f) => acc + f.amount, 0);
 
           const filterCounts = {
-            all: store.fees.length,
+            all: displayFees.length,
 
-            due: store.fees.filter((f) => f.status === "due").length,
+            due: displayFees.filter((f) => f.status === "due").length,
 
-            paid: store.fees.filter((f) => f.status === "paid").length,
+            paid: displayFees.filter((f) => f.status === "paid").length,
 
-            overdue: store.fees.filter((f) => f.status === "overdue").length,
+            overdue: displayFees.filter((f) => f.status === "overdue").length,
 
-            pending_partial: store.fees.filter((f) => f.status === "pending_partial").length,
+            pending_partial: displayFees.filter((f) => f.status === "pending_partial").length,
 
-            partial_approved: store.fees.filter((f) => f.status === "partial_approved").length,
+            partial_approved: displayFees.filter((f) => f.status === "partial_approved").length,
           };
 
-          const filteredFeesList = store.fees.filter((fee) => {
+          const filteredFeesList = displayFees.filter((fee) => {
             if (feeFilter !== "all" && fee.status !== feeFilter) return false;
 
             if (feeCategoryFilter !== "all" && fee.category !== feeCategoryFilter) return false;
@@ -1520,7 +1549,7 @@ export function StudentPanel({
             return true;
           });
 
-          const paidFeesHistory = store.fees.filter((f) => f.status === "paid");
+          const paidFeesHistory = displayFees.filter((f) => f.status === "paid");
 
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
@@ -1901,7 +1930,17 @@ export function StudentPanel({
 
                           type="button"
 
-                          onClick={() => setFeeFilter(tab.id as any)}
+                          onClick={() =>
+                            setFeeFilter(
+                              tab.id as
+                                | "all"
+                                | "due"
+                                | "paid"
+                                | "overdue"
+                                | "partial_approved"
+                                | "pending_partial",
+                            )
+                          }
 
                           style={{
                             background: isActive
@@ -2384,7 +2423,7 @@ export function StudentPanel({
                                 type="button"
 
                                 onClick={() => {
-                                  const matchingTxn = store.transactions.find(
+                                  const matchingTxn = displayTxns.find(
                                     (t) => t.feeId === fee.id || t.title === fee.title,
                                   ) || {
                                     id: "TXN-" + Math.floor(10000 + Math.random() * 90000),
@@ -2502,7 +2541,7 @@ export function StudentPanel({
 
               {/* SUBMITTED PARTIAL PAYMENT APPLICATIONS TRACK RECORD */}
 
-              {store.partialApplications.length > 0 && (
+              {partialApplications.length > 0 && (
                 <div
                   className="mobile-paid-fees"
                   style={{
@@ -2524,7 +2563,7 @@ export function StudentPanel({
                   </h3>
 
                   <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                    {store.partialApplications.map((app) => (
+                    {partialApplications.map((app) => (
                       <div
                         key={app.id}
                         style={{
@@ -2673,7 +2712,7 @@ export function StudentPanel({
                                 type="button"
 
                                 onClick={() => {
-                                  const matchingTxn = store.transactions.find(
+                                  const matchingTxn = displayTxns.find(
                                     (t) => t.feeId === pf.id || t.title === pf.title,
                                   ) || {
                                     id: "TXN-" + Math.floor(10000 + Math.random() * 90000),
@@ -2721,7 +2760,6 @@ export function StudentPanel({
             </div>
           );
         })()}
-
 
       {activeTab === "donation" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
@@ -3247,7 +3285,7 @@ export function StudentPanel({
 
                     <option value="Neo Wallet Balance">
                       Total Paid This Month Balance (
-                      {formatTaka(store.balances.paidThisMonth, false)})
+                      {formatTaka(displayBalances.paidThisMonth, false)})
                     </option>
                   </select>
                 </div>
@@ -3397,7 +3435,7 @@ export function StudentPanel({
         (() => {
           // Filter Transactions
 
-          const filteredTxns = store.transactions.filter((t) => {
+          const filteredTxns = displayTxns.filter((t) => {
             if (txnFilter === "paid") {
               if (t.status !== "Success" || (t.type !== "fee" && t.type !== undefined))
                 return false;
@@ -3443,17 +3481,17 @@ export function StudentPanel({
             return true;
           });
 
-          const totalTxns = store.transactions.length;
+          const totalTxns = displayTxns.length;
 
-          const totalSettled = store.transactions
+          const totalSettled = displayTxns
             .filter((t) => t.status === "Success")
             .reduce((sum, t) => sum + t.amount, 0);
 
-          const totalRefunded = store.transactions
+          const totalRefunded = displayTxns
             .filter((t) => t.status === "Refunded" || t.type === "refund")
             .reduce((sum, t) => sum + t.amount, 0);
 
-          const totalPending = store.transactions.filter((t) => t.status === "Pending").length;
+          const totalPending = displayTxns.filter((t) => t.status === "Pending").length;
 
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
@@ -3660,12 +3698,12 @@ export function StudentPanel({
                     style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}
                   >
                     {[
-                      { id: "all", label: "All Transactions", count: store.transactions.length },
+                      { id: "all", label: "All Transactions", count: displayTxns.length },
 
                       {
                         id: "paid",
                         label: "Paid Fees",
-                        count: store.transactions.filter(
+                        count: displayTxns.filter(
                           (t) => t.status === "Success" && (t.type === "fee" || !t.type),
                         ).length,
                       },
@@ -3673,19 +3711,19 @@ export function StudentPanel({
                       {
                         id: "pending",
                         label: "Pending",
-                        count: store.transactions.filter((t) => t.status === "Pending").length,
+                        count: displayTxns.filter((t) => t.status === "Pending").length,
                       },
 
                       {
                         id: "failed",
                         label: "Failed",
-                        count: store.transactions.filter((t) => t.status === "Failed").length,
+                        count: displayTxns.filter((t) => t.status === "Failed").length,
                       },
 
                       {
                         id: "refunded",
                         label: "Refunded",
-                        count: store.transactions.filter(
+                        count: displayTxns.filter(
                           (t) => t.status === "Refunded" || t.type === "refund",
                         ).length,
                       },
@@ -3693,10 +3731,8 @@ export function StudentPanel({
                       {
                         id: "donation",
                         label: "Donation",
-                        count: store.transactions.filter((t) => t.type === "donation").length,
+                        count: displayTxns.filter((t) => t.type === "donation").length,
                       },
-
-
                     ].map((filterTab) => {
                       const isActive = txnFilter === filterTab.id;
 
@@ -3706,7 +3742,11 @@ export function StudentPanel({
 
                           type="button"
 
-                          onClick={() => setTxnFilter(filterTab.id as any)}
+                          onClick={() =>
+                            setTxnFilter(
+                              filterTab.id as "all" | "paid" | "pending" | "failed" | "refunded",
+                            )
+                          }
 
                           style={{
                             background: isActive
@@ -4380,7 +4420,7 @@ export function StudentPanel({
                     <p
                       style={{ margin: 0, fontSize: "0.82rem", fontWeight: 800, color: "#047857" }}
                     >
-                      ✅ Signature Verified — Demo Mode (Auto-Approved)
+                      ✅ Signature Verified — Demo Mode
                     </p>
                     <p style={{ margin: "2px 0 0", fontSize: "0.72rem", color: "#66564A" }}>
                       VITE_VERIFICATION_DEMO_MODE=true · High-confidence biometric match detected
@@ -4483,9 +4523,6 @@ export function StudentPanel({
                     VERIFICATION_DEMO_MODE ||
                     (docVerificationResult?.ok === true &&
                       docVerificationResult.verdict !== "rejected");
-                  const verScore =
-                    docVerificationResult?.similarityScore ?? (VERIFICATION_DEMO_MODE ? 96 : 0);
-                  const isAutoApproved = verScore >= 90;
                   return (
                     <button
                       type="submit"
@@ -4493,9 +4530,7 @@ export function StudentPanel({
                       style={{
                         background: !verPassed
                           ? "rgba(196,154,108,0.3)"
-                          : isAutoApproved
-                            ? "linear-gradient(135deg, #047857, #10B981)"
-                            : "linear-gradient(135deg, var(--theme-color-900), var(--theme-color-500))",
+                          : "linear-gradient(135deg, var(--theme-color-900), var(--theme-color-500))",
                         color: !verPassed ? "#8C7A6A" : "#FFFFFF",
                         padding: "11px 22px",
                         borderRadius: "10px",
@@ -4506,18 +4541,12 @@ export function StudentPanel({
                         display: "flex",
                         alignItems: "center",
                         gap: "6px",
-                        boxShadow: verPassed
-                          ? isAutoApproved
-                            ? "0 4px 14px rgba(16, 185, 129, 0.3)"
-                            : "0 4px 14px rgba(211, 84, 0, 0.25)"
-                          : "none",
+                        boxShadow: verPassed ? "0 4px 14px rgba(211, 84, 0, 0.25)" : "none",
                       }}
                     >
                       {!verPassed
                         ? "Upload & Verify Documents First"
-                        : isAutoApproved
-                          ? `🎉 Submit & Auto-Approve (৳${Number(partialRequestedAmount).toLocaleString()})`
-                          : "Submit Application for Review"}
+                        : "Submit Application for Review"}
                     </button>
                   );
                 })()}
@@ -4637,6 +4666,13 @@ export function StudentPanel({
       )}
 
       {/* TOP UP WALLET MODAL — Phase 3: SSLCommerz */}
+      {showTopUpModal && (
+        <WalletTopUpModal
+          institutionId={store.currentSessionUser?.institutionId ?? store.selectedInstitution.name}
+          currentBalance={displayBalances.walletBalance}
+          onClose={() => setShowTopUpModal(false)}
+        />
+      )}
 
       {/* FEE PAYMENT MODAL — Phase 3: SSLCommerz & Direct Wallet */}
       {selectedPayFee && (
@@ -4904,7 +4940,7 @@ export function StudentPanel({
                     className="ms-btn-primary"
 
                     onClick={() => {
-                      const matchingTxn = store.transactions.find(
+                      const matchingTxn = displayTxns.find(
                         (t) =>
                           t.feeId === selectedDetailFee.id || t.title === selectedDetailFee.title,
                       ) || {

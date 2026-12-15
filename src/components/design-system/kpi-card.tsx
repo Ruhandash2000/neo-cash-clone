@@ -75,7 +75,15 @@ export const KpiCard: React.FC<KpiCardProps> = ({
       }}
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span style={{ fontSize: "0.8rem", fontWeight: 700, color: vStyle.titleColor, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+        <span
+          style={{
+            fontSize: "0.8rem",
+            fontWeight: 700,
+            color: vStyle.titleColor,
+            textTransform: "uppercase",
+            letterSpacing: "0.05em",
+          }}
+        >
           {title}
         </span>
         {icon && (
@@ -96,13 +104,31 @@ export const KpiCard: React.FC<KpiCardProps> = ({
       </div>
 
       <div>
-        <h3 style={{ margin: 0, fontSize: "1.875rem", fontWeight: 800, color: vStyle.valueColor, letterSpacing: "-0.02em", fontFamily: "Inter, sans-serif", fontFeatureSettings: "'tnum'" }}>
+        <h3
+          style={{
+            margin: 0,
+            fontSize: "1.875rem",
+            fontWeight: 800,
+            color: vStyle.valueColor,
+            letterSpacing: "-0.02em",
+            fontFamily: "Inter, sans-serif",
+            fontFeatureSettings: "'tnum'",
+          }}
+        >
           {formatTaka(value)}
         </h3>
       </div>
 
       {(subtitle || change) && (
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingTop: "8px", borderTop: "1px solid rgba(196, 154, 108, 0.15)" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingTop: "8px",
+            borderTop: "1px solid rgba(196, 154, 108, 0.15)",
+          }}
+        >
           {subtitle && (
             <span style={{ fontSize: "0.78rem", color: vStyle.subtitleColor, fontWeight: 500 }}>
               {subtitle}
@@ -122,18 +148,18 @@ export const KpiCard: React.FC<KpiCardProps> = ({
                   variant === "primary"
                     ? "rgba(255, 247, 230, 0.2)"
                     : trend === "up"
-                    ? "rgba(16, 185, 129, 0.12)"
-                    : trend === "down"
-                    ? "rgba(225, 29, 72, 0.12)"
-                    : "rgba(196, 154, 108, 0.15)",
+                      ? "rgba(16, 185, 129, 0.12)"
+                      : trend === "down"
+                        ? "rgba(225, 29, 72, 0.12)"
+                        : "rgba(196, 154, 108, 0.15)",
                 color:
                   variant === "primary"
                     ? "var(--theme-color-50)"
                     : trend === "up"
-                    ? "#047857"
-                    : trend === "down"
-                    ? "#BE123C"
-                    : "#7A685A",
+                      ? "#047857"
+                      : trend === "down"
+                        ? "#BE123C"
+                        : "#7A685A",
               }}
             >
               {trend === "up" && <TrendingUp size={12} />}
@@ -147,5 +173,3 @@ export const KpiCard: React.FC<KpiCardProps> = ({
     </div>
   );
 };
-
-

@@ -1,4 +1,4 @@
-﻿-- ============================================================
+-- ============================================================
 -- Phase 3: SSLCommerz Payment Gateway Integration
 -- Tracks payment sessions from initiation through IPN callback
 -- ============================================================
@@ -31,9 +31,21 @@ CREATE TABLE IF NOT EXISTS public.sslcommerz_sessions (
   refunded_at         timestamptz,
   -- Linked transaction (set after successful validation)
   transaction_id      uuid REFERENCES public.transactions(id) ON DELETE SET NULL,
-  created_at          timestamptz NOT NULL DEFAULT now(),
-  updated_at          timestamptz NOT NULL DEFAULT now()
+  created_at          timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.sslcommerz_sessions
+  ADD COLUMN IF NOT EXISTS session_key      text,
+  ADD COLUMN IF NOT EXISTS val_id           text,
+  ADD COLUMN IF NOT EXISTS bank_tran_id     text,
+  ADD COLUMN IF NOT EXISTS card_type        text,
+  ADD COLUMN IF NOT EXISTS store_amount     numeric(14,2),
+  ADD COLUMN IF NOT EXISTS ipn_received_at  timestamptz,
+  ADD COLUMN IF NOT EXISTS ipn_raw          jsonb,
+  ADD COLUMN IF NOT EXISTS refund_ref_id    text,
+  ADD COLUMN IF NOT EXISTS refunded_amount  numeric(14,2) DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS refunded_at      timestamptz,
+  ADD COLUMN IF NOT EXISTS transaction_id   uuid REFERENCES public.transactions(id) ON DELETE SET NULL;
 
 CREATE INDEX IF NOT EXISTS idx_sslcz_user      ON public.sslcommerz_sessions (user_id);
 CREATE INDEX IF NOT EXISTS idx_sslcz_status    ON public.sslcommerz_sessions (status);

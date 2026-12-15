@@ -10,20 +10,30 @@
 import { createServerFn } from "@tanstack/react-start";
 
 function getNotionHeaders() {
-  const apiKey = process.env["NOTION_API_KEY"] || (import.meta.env as any)?.NOTION_API_KEY;
+  const apiKey =
+    process.env["NOTION_API_KEY"] ||
+    (import.meta.env as Record<string, string | undefined>)["NOTION_API_KEY"];
   if (!apiKey) {
     throw new Error("NOTION_API_KEY is not configured in environment variables.");
   }
   return {
-    "Authorization": `Bearer ${apiKey}`,
+    Authorization: `Bearer ${apiKey}`,
     "Notion-Version": "2022-06-28",
     "Content-Type": "application/json",
   };
 }
 
 function getDatabaseIds() {
-  const feesDbId = process.env["NOTION_FEES_DATABASE_ID"] || (import.meta.env as any)?.VITE_NOTION_FEES_DATABASE_ID || "3eec884a-2955-814d-8954-c5050189e6fc";
-  const appsDbId = process.env["NOTION_APPLICATIONS_DATABASE_ID"] || (import.meta.env as any)?.VITE_NOTION_APPLICATIONS_DATABASE_ID || "3eec884a-2955-813c-9732-d67d952f619a";
+  const feesDbId =
+    process.env["NOTION_FEES_DATABASE_ID"] ||
+    (import.meta.env as Record<string, string | undefined>)["VITE_NOTION_FEES_DATABASE_ID"] ||
+    "3eec884a-2955-814d-8954-c5050189e6fc";
+  const appsDbId =
+    process.env["NOTION_APPLICATIONS_DATABASE_ID"] ||
+    (import.meta.env as Record<string, string | undefined>)[
+      "VITE_NOTION_APPLICATIONS_DATABASE_ID"
+    ] ||
+    "3eec884a-2955-813c-9732-d67d952f619a";
   return { feesDbId, appsDbId };
 }
 
@@ -65,8 +75,8 @@ export interface SyncAppInput {
 
 // ─── Test Connection ─────────────────────────────────────────────────────────
 
-export const testNotionConnection = createServerFn({ method: "POST" })
-  .handler(async (): Promise<NotionConnectionStatus> => {
+export const testNotionConnection = createServerFn({ method: "POST" }).handler(
+  async (): Promise<NotionConnectionStatus> => {
     try {
       const headers = getNotionHeaders();
       const { feesDbId, appsDbId } = getDatabaseIds();
@@ -103,10 +113,11 @@ export const testNotionConnection = createServerFn({ method: "POST" })
         feesDbId,
         appsDbId,
       };
-    } catch (err: any) {
-      return { ok: false, error: err.message || "Failed to reach Notion API." };
+    } catch (err: unknown) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
-  });
+  },
+);
 
 // ─── Sync Single Fee ─────────────────────────────────────────────────────────
 
@@ -142,31 +153,37 @@ export const syncFeeToNotion = createServerFn({ method: "POST" })
             "Student ID": {
               rich_text: [{ text: { content: data.studentId } }],
             },
-            "Department": {
+            Department: {
               select: { name: data.department || "CSE" },
             },
             "Amount (৳)": {
               number: data.amount,
             },
-            "Status": {
+            Status: {
               select: { name: notionStatus },
             },
-            ...(data.paymentMethod ? {
-              "Payment Method": {
-                select: { name: data.paymentMethod },
-              },
-            } : {}),
-            ...(data.dueDate ? {
-              "Due Date": {
-                date: { start: data.dueDate },
-              },
-            } : {}),
-            ...(data.receiptNumber ? {
-              "Receipt / Ref ID": {
-                rich_text: [{ text: { content: data.receiptNumber } }],
-              },
-            } : {}),
-            "Category": {
+            ...(data.paymentMethod
+              ? {
+                  "Payment Method": {
+                    select: { name: data.paymentMethod },
+                  },
+                }
+              : {}),
+            ...(data.dueDate
+              ? {
+                  "Due Date": {
+                    date: { start: data.dueDate },
+                  },
+                }
+              : {}),
+            ...(data.receiptNumber
+              ? {
+                  "Receipt / Ref ID": {
+                    rich_text: [{ text: { content: data.receiptNumber } }],
+                  },
+                }
+              : {}),
+            Category: {
               select: { name: data.category || "Tuition" },
             },
           },
@@ -178,8 +195,8 @@ export const syncFeeToNotion = createServerFn({ method: "POST" })
         return { ok: false, error: resData.message || "Failed to push fee to Notion" };
       }
       return { ok: true, pageId: resData.id };
-    } catch (err: any) {
-      return { ok: false, error: err.message };
+    } catch (err: unknown) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   });
 
@@ -200,7 +217,8 @@ export const syncApplicationToNotion = createServerFn({ method: "POST" })
         rejected: "Rejected",
       };
 
-      const notionStatus = statusMap[data.status] || (data.aiMatchScore >= 90 ? "Auto Approved" : "Pending Admin");
+      const notionStatus =
+        statusMap[data.status] || (data.aiMatchScore >= 90 ? "Auto Approved" : "Pending Admin");
 
       const res = await fetch("https://api.notion.com/v1/pages", {
         method: "POST",
@@ -232,12 +250,14 @@ export const syncApplicationToNotion = createServerFn({ method: "POST" })
             "Guardian Name": {
               rich_text: [{ text: { content: data.guardianName } }],
             },
-            ...(data.guardianPhone ? {
-              "Guardian Phone": {
-                phone_number: data.guardianPhone,
-              },
-            } : {}),
-            "Reason": {
+            ...(data.guardianPhone
+              ? {
+                  "Guardian Phone": {
+                    phone_number: data.guardianPhone,
+                  },
+                }
+              : {}),
+            Reason: {
               rich_text: [{ text: { content: data.reason.slice(0, 2000) } }],
             },
           },
@@ -249,18 +269,21 @@ export const syncApplicationToNotion = createServerFn({ method: "POST" })
         return { ok: false, error: resData.message || "Failed to push application to Notion" };
       }
       return { ok: true, pageId: resData.id };
-    } catch (err: any) {
-      return { ok: false, error: err.message };
+    } catch (err: unknown) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   });
 
 // ─── Bulk Sync Full Store to Notion ──────────────────────────────────────────
 
 export const bulkSyncToNotion = createServerFn({ method: "POST" })
-  .validator((data: unknown) => data as {
-    fees: Array<SyncFeeInput>;
-    applications: Array<SyncAppInput>;
-  })
+  .validator(
+    (data: unknown) =>
+      data as {
+        fees: Array<SyncFeeInput>;
+        applications: Array<SyncAppInput>;
+      },
+  )
   .handler(async ({ data }) => {
     try {
       let feesSynced = 0;
@@ -286,7 +309,7 @@ export const bulkSyncToNotion = createServerFn({ method: "POST" })
         total: feesSynced + appsSynced,
         errors,
       };
-    } catch (err: any) {
-      return { ok: false, error: err.message };
+    } catch (err: unknown) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   });

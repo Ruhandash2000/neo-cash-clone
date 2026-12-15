@@ -21,7 +21,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     // Mode
     const savedTheme = window.localStorage.getItem("neo_cash_theme") as ThemeMode;
     if (!savedTheme) {
-      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const prefersDark =
+        window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
       const initialTheme = prefersDark ? "dark" : "light";
       setTheme(initialTheme);
       document.documentElement.classList.toggle("dark", initialTheme === "dark");
@@ -34,9 +35,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const savedColor = window.localStorage.getItem("neo_cash_color") as ColorTheme;
     if (savedColor) {
       setColorThemeState(savedColor);
-      document.documentElement.dataset.theme = savedColor;
+      document.documentElement.dataset["theme"] = savedColor;
     } else {
-      document.documentElement.dataset.theme = "sunset";
+      document.documentElement.dataset["theme"] = "sunset";
     }
   }, []);
 
@@ -49,7 +50,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setColorTheme = (newTheme: ColorTheme) => {
     setColorThemeState(newTheme);
-    document.documentElement.dataset.theme = newTheme;
+    document.documentElement.dataset["theme"] = newTheme;
     window.localStorage.setItem("neo_cash_color", newTheme);
   };
 

@@ -7,79 +7,57 @@
  *   npx supabase gen types typescript --project-id <your-project-id> \
  *     > src/integrations/supabase/types.ts
  */
-export type Json =
-  | string
-  | number
-  | boolean
-  | null
-  | { [key: string]: Json | undefined }
-  | Json[];
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 // ─────────────────────────────────────────────
 // Shared enums (kept as string literals for
 // runtime safety — SQL CHECK constraints enforce
 // the same set on the server side)
 // ─────────────────────────────────────────────
-export type FeeStatus =
-  | 'due'
-  | 'paid'
-  | 'overdue'
-  | 'pending_partial'
-  | 'partial_approved';
+export type FeeStatus = "due" | "paid" | "overdue" | "pending_partial" | "partial_approved";
 
-export type FeeCategory =
-  | 'Tuition'
-  | 'Lab & Tech'
-  | 'Library'
-  | 'Exam'
-  | 'Hostel'
-  | 'Transport';
+export type FeeCategory = "Tuition" | "Lab & Tech" | "Library" | "Exam" | "Hostel" | "Transport";
 
 export type PartialApplicationStatus =
-  | 'draft'
-  | 'submitted'
-  | 'pending_admin'
-  | 'forwarded_head'
-  | 'approved_head'
-  | 'rejected_admin'
-  | 'rejected_head'
-  | 'changes_requested'
-  | 'paid';
+  | "draft"
+  | "submitted"
+  | "pending_admin"
+  | "forwarded_head"
+  | "approved_head"
+  | "rejected_admin"
+  | "rejected_head"
+  | "changes_requested"
+  | "paid";
 
-export type AiMatchStatus = 'Signature Match' | 'Needs Review' | 'Mismatch';
+export type AiMatchStatus = "Signature Match" | "Needs Review" | "Mismatch";
 
-export type TransactionType =
-  | 'fee_payment'
-  | 'wallet'
-  | 'donation'
-  | 'refund'
-  | 'fee';
+export type TransactionType = "fee_payment" | "wallet" | "donation" | "refund" | "fee";
 
-export type TransactionStatus = 'Success' | 'Pending' | 'Failed' | 'Refunded';
-export type EscalationStatus  = 'open' | 'in_progress' | 'resolved';
-export type ImportStatus      = 'Completed' | 'Partial Success' | 'Failed';
-export type SslcommerzStatus  = 'initiated' | 'success' | 'failed' | 'cancelled';
-export type UserRole          = 'student' | 'admin' | 'head' | 'demo_controller';
+export type TransactionStatus = "Success" | "Pending" | "Failed" | "Refunded";
+export type EscalationStatus = "open" | "in_progress" | "resolved";
+export type ImportStatus = "Completed" | "Partial Success" | "Failed";
+export type SslcommerzStatus = "initiated" | "success" | "failed" | "cancelled";
+export type UserRole = "student" | "admin" | "head" | "provisioner" | "demo_controller";
 
 export type NotificationEventType =
-  | 'login'
-  | 'fee_assigned'
-  | 'fee_reminder'
-  | 'payment_success'
-  | 'payment_failure'
-  | 'deadline_approaching'
-  | 'deadline_missed'
-  | 'partial_payment_submitted'
-  | 'admin_reviewed'
-  | 'head_approved'
-  | 'head_rejected'
-  | 'donation_completed';
+  | "login"
+  | "fee_assigned"
+  | "fee_reminder"
+  | "payment_success"
+  | "payment_failure"
+  | "deadline_approaching"
+  | "deadline_missed"
+  | "partial_payment_submitted"
+  | "admin_reviewed"
+  | "head_approved"
+  | "head_rejected"
+  | "donation_completed";
 
 // ─────────────────────────────────────────────
 // Database shape
 // ─────────────────────────────────────────────
 export type Database = {
-  __InternalSupabase: { PostgrestVersion: '14.5' };
+  __InternalSupabase: { PostgrestVersion: "14.5" };
   public: {
     Tables: {
       // ── profiles ────────────────────────────
@@ -90,7 +68,13 @@ export type Database = {
           full_name: string | null;
           role: UserRole;
           institution_id: string | null;
+          department_id: string | null;
+          class_id: string | null;
+          section_id: string | null;
+          admission_status: string | null;
+          admission_submitted_at: string | null;
           student_id: string | null;
+          email: string | null;
           cgpa: number | null;
           phone: string | null;
           avatar_url: string | null;
@@ -112,7 +96,13 @@ export type Database = {
           full_name?: string | null;
           role?: UserRole;
           institution_id?: string | null;
+          department_id?: string | null;
+          class_id?: string | null;
+          section_id?: string | null;
+          admission_status?: string | null;
+          admission_submitted_at?: string | null;
           student_id?: string | null;
+          email?: string | null;
           cgpa?: number | null;
           phone?: string | null;
           avatar_url?: string | null;
@@ -128,7 +118,7 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
         };
-        Update: Partial<Database['public']['Tables']['profiles']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["profiles"]["Insert"]>;
         Relationships: [];
       };
 
@@ -150,8 +140,11 @@ export type Database = {
           created_at: string;
           updated_at: string;
         };
-        Insert: Partial<Database['public']['Tables']['institutions']['Row']> & { id: string; name: string };
-        Update: Partial<Database['public']['Tables']['institutions']['Row']>;
+        Insert: Partial<Database["public"]["Tables"]["institutions"]["Row"]> & {
+          id: string;
+          name: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["institutions"]["Row"]>;
         Relationships: [];
       };
 
@@ -173,8 +166,15 @@ export type Database = {
           available_balance?: number;
           wallet_balance?: number;
         };
-        Update: Partial<Database['public']['Tables']['wallets']['Insert']>;
-        Relationships: [{ foreignKeyName: 'wallets_user_id_fkey'; columns: ['user_id']; referencedRelation: 'profiles'; referencedColumns: ['id'] }];
+        Update: Partial<Database["public"]["Tables"]["wallets"]["Insert"]>;
+        Relationships: [
+          {
+            foreignKeyName: "wallets_user_id_fkey";
+            columns: ["user_id"];
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
 
       // ── fees ────────────────────────────────
@@ -212,7 +212,7 @@ export type Database = {
           partial_allowed?: boolean;
           approved_partial_amt?: number | null;
         };
-        Update: Partial<Database['public']['Tables']['fees']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["fees"]["Insert"]>;
         Relationships: [];
       };
 
@@ -252,7 +252,7 @@ export type Database = {
           gateway_session?: string | null;
           occurred_at?: string;
         };
-        Update: Partial<Database['public']['Tables']['transactions']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["transactions"]["Insert"]>;
         Relationships: [];
       };
 
@@ -315,7 +315,7 @@ export type Database = {
           submitted_at?: string | null;
           details?: Json;
         };
-        Update: Partial<Database['public']['Tables']['partial_payment_applications']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["partial_payment_applications"]["Insert"]>;
         Relationships: [];
       };
 
@@ -343,7 +343,7 @@ export type Database = {
           is_read?: boolean;
           email_alert?: boolean;
         };
-        Update: Partial<Database['public']['Tables']['notifications']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["notifications"]["Insert"]>;
         Relationships: [];
       };
 
@@ -364,7 +364,7 @@ export type Database = {
           storage_path: string;
           document_type: string;
         };
-        Update: Partial<Database['public']['Tables']['documents']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["documents"]["Insert"]>;
         Relationships: [];
       };
 
@@ -389,7 +389,7 @@ export type Database = {
           message?: string | null;
           transaction_id?: string | null;
         };
-        Update: Partial<Database['public']['Tables']['donations']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["donations"]["Insert"]>;
         Relationships: [];
       };
 
@@ -436,7 +436,7 @@ export type Database = {
           subject: string;
           status?: EscalationStatus;
         };
-        Update: Partial<Database['public']['Tables']['escalation_tickets']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["escalation_tickets"]["Insert"]>;
         Relationships: [];
       };
 
@@ -461,7 +461,32 @@ export type Database = {
           text: string;
           action_type?: string | null;
         };
-        Update: Partial<Database['public']['Tables']['escalation_messages']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["escalation_messages"]["Insert"]>;
+        Relationships: [];
+      };
+
+      departments: {
+        Row: { id: string; institution_id: string; name: string; is_archived: boolean; created_at: string };
+        Insert: { id?: string; institution_id: string; name: string; is_archived?: boolean; created_at?: string };
+        Update: Partial<Database["public"]["Tables"]["departments"]["Insert"]>;
+        Relationships: [];
+      };
+      classes: {
+        Row: { id: string; institution_id: string; department_id: string | null; name: string; semester: string | null; session_year: string | null; is_archived: boolean; created_at: string };
+        Insert: { id?: string; institution_id: string; department_id?: string | null; name: string; semester?: string | null; session_year?: string | null; is_archived?: boolean; created_at?: string };
+        Update: Partial<Database["public"]["Tables"]["classes"]["Insert"]>;
+        Relationships: [];
+      };
+      sections: {
+        Row: { id: string; institution_id: string; class_id: string; name: string; is_archived: boolean; created_at: string };
+        Insert: { id?: string; institution_id: string; class_id: string; name: string; is_archived?: boolean; created_at?: string };
+        Update: Partial<Database["public"]["Tables"]["sections"]["Insert"]>;
+        Relationships: [];
+      };
+      institution_announcements: {
+        Row: { id: string; institution_id: string; created_by: string; title: string; body: string; department_id: string | null; class_id: string | null; section_id: string | null; session_year: string | null; semester: string | null; recipient_count: number; created_at: string };
+        Insert: { id?: string; institution_id: string; created_by: string; title: string; body: string; department_id?: string | null; class_id?: string | null; section_id?: string | null; session_year?: string | null; semester?: string | null; recipient_count?: number; created_at?: string };
+        Update: Partial<Database["public"]["Tables"]["institution_announcements"]["Insert"]>;
         Relationships: [];
       };
 
@@ -484,7 +509,7 @@ export type Database = {
           head_name?: string | null;
           total_students?: number;
         };
-        Update: Partial<Database['public']['Tables']['academic_departments']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["academic_departments"]["Insert"]>;
         Relationships: [];
       };
 
@@ -511,7 +536,7 @@ export type Database = {
           total_sections?: number;
           total_students?: number;
         };
-        Update: Partial<Database['public']['Tables']['academic_classes']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["academic_classes"]["Insert"]>;
         Relationships: [];
       };
 
@@ -536,7 +561,7 @@ export type Database = {
           capacity?: number;
           current_count?: number;
         };
-        Update: Partial<Database['public']['Tables']['academic_sections']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["academic_sections"]["Insert"]>;
         Relationships: [];
       };
 
@@ -560,7 +585,7 @@ export type Database = {
           final_day_alert_enabled?: boolean;
           overdue_penalty_notice?: boolean;
         };
-        Update: Partial<Database['public']['Tables']['reminder_rules']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["reminder_rules"]["Insert"]>;
         Relationships: [];
       };
 
@@ -591,7 +616,7 @@ export type Database = {
           status?: ImportStatus;
           error_details?: Json | null;
         };
-        Update: Partial<Database['public']['Tables']['import_logs']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["import_logs"]["Insert"]>;
         Relationships: [];
       };
 
@@ -625,7 +650,7 @@ export type Database = {
           currency?: string;
           status?: SslcommerzStatus;
         };
-        Update: Partial<Database['public']['Tables']['sslcommerz_sessions']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["sslcommerz_sessions"]["Insert"]>;
         Relationships: [];
       };
 
@@ -657,7 +682,7 @@ export type Database = {
           updated_at?: string;
           user_id: string;
         };
-        Update: Partial<Database['public']['Tables']['webauthn_credentials']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["webauthn_credentials"]["Insert"]>;
         Relationships: [];
       };
 
@@ -683,7 +708,7 @@ export type Database = {
           purpose: string;
           user_id?: string | null;
         };
-        Update: Partial<Database['public']['Tables']['webauthn_challenges']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["webauthn_challenges"]["Insert"]>;
         Relationships: [];
       };
 
@@ -706,7 +731,7 @@ export type Database = {
           action: string;
           details?: Json;
         };
-        Update: Partial<Database['public']['Tables']['activity_history']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["activity_history"]["Insert"]>;
         Relationships: [];
       };
 
@@ -727,7 +752,7 @@ export type Database = {
           masked_account: string;
           is_default?: boolean;
         };
-        Update: Partial<Database['public']['Tables']['payment_methods']['Insert']>;
+        Update: Partial<Database["public"]["Tables"]["payment_methods"]["Insert"]>;
         Relationships: [];
       };
     };
@@ -753,6 +778,7 @@ export type Database = {
           overdue_count: number;
           created_at: string;
         };
+        Relationships: [];
       };
       donation_leaderboard: {
         Row: {
@@ -769,6 +795,7 @@ export type Database = {
           rank_institution: number;
           rank_national: number;
         };
+        Relationships: [];
       };
     };
 
@@ -820,9 +847,41 @@ export type Database = {
         Args: { p_amount: number; p_message?: string };
         Returns: Json; // { points_awarded, receipt }
       };
+      admin_review_admission: {
+        Args: { p_target_user_id: string; p_status: "approved" | "rejected" };
+        Returns: Json;
+      };
+      update_student_academic_profile: {
+        Args: { p_full_name: string; p_student_id: string; p_phone?: string | null; p_department_id?: string | null; p_class_id?: string | null; p_section_id?: string | null; p_semester?: string | null; p_session_year?: string | null };
+        Returns: undefined;
+      };
+      complete_student_academic_placement: {
+        Args: { p_department_id: string | null; p_class_id: string; p_section_id?: string | null };
+        Returns: Json;
+      };
+      send_cohort_announcement: {
+        Args: { p_title: string; p_body: string; p_department_id?: string | null; p_class_id?: string | null; p_section_id?: string | null; p_session_year?: string | null; p_semester?: string | null };
+        Returns: Json;
+      };
+      assign_cohort_fee: {
+        Args: { p_institution_id: string; p_title: string; p_amount: number; p_due_date: string; p_category?: string; p_description?: string | null; p_department_id?: string | null; p_class_id?: string | null; p_section_id?: string | null; p_session_year?: string | null; p_semester?: string | null };
+        Returns: Json;
+      };
+      activate_institution: {
+        Args: { p_inst_id: string };
+        Returns: undefined;
+      };
       current_profile_role: { Args: Record<string, never>; Returns: string };
       current_profile_institution: { Args: Record<string, never>; Returns: string };
       can_access_institution: { Args: { target_institution: string }; Returns: boolean };
+      submit_admission_request: {
+        Args: {
+          p_institution_id: string;
+          p_student_id: string;
+          p_full_name: string;
+        };
+        Returns: Json;
+      };
     };
 
     Enums: Record<string, never>;
@@ -833,21 +892,19 @@ export type Database = {
 // ─────────────────────────────────────────────
 // Convenience helper types
 // ─────────────────────────────────────────────
-type DatabaseWithoutInternals = Omit<Database, '__InternalSupabase'>;
-type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, 'public'>];
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">;
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">];
 
-export type Tables<
-  T extends keyof (DefaultSchema['Tables'] & DefaultSchema['Views']),
-> = (DefaultSchema['Tables'] & DefaultSchema['Views'])[T] extends { Row: infer R } ? R : never;
+export type Tables<T extends keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])> =
+  (DefaultSchema["Tables"] & DefaultSchema["Views"])[T] extends { Row: infer R } ? R : never;
 
-export type TablesInsert<T extends keyof DefaultSchema['Tables']> =
-  DefaultSchema['Tables'][T] extends { Insert: infer I } ? I : never;
+export type TablesInsert<T extends keyof DefaultSchema["Tables"]> =
+  DefaultSchema["Tables"][T] extends { Insert: infer I } ? I : never;
 
-export type TablesUpdate<T extends keyof DefaultSchema['Tables']> =
-  DefaultSchema['Tables'][T] extends { Update: infer U } ? U : never;
+export type TablesUpdate<T extends keyof DefaultSchema["Tables"]> =
+  DefaultSchema["Tables"][T] extends { Update: infer U } ? U : never;
 
-export type Enums<T extends keyof DefaultSchema['Enums']> =
-  DefaultSchema['Enums'][T];
+export type Enums<T extends keyof DefaultSchema["Enums"]> = DefaultSchema["Enums"][T];
 
 export const Constants = {
   public: { Enums: {} },

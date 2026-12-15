@@ -45,7 +45,7 @@ async function storeChallenge(input: {
   userId?: string | null;
 }) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const db = await admin() as any;
+  const db = (await admin()) as any;
   await db.from("webauthn_challenges").insert({
     challenge: input.challenge,
     purpose: input.purpose,
@@ -55,7 +55,7 @@ async function storeChallenge(input: {
 
 async function consumeChallenge(challenge: string, purpose: string) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const db = await admin() as any;
+  const db = (await admin()) as any;
   const { data } = await db
     .from("webauthn_challenges")
     .select("id, expires_at, consumed, user_id")
@@ -98,7 +98,7 @@ export const getRegistrationOptions = createServerFn({ method: "POST" })
           transports: credential.transports as never,
         })),
         authenticatorSelection: {
-          residentKey: "preferred",
+          residentKey: "required",
           userVerification: "preferred",
         },
       });
@@ -253,11 +253,17 @@ export const verifyAuthentication = createServerFn({ method: "POST" })
     }
 
     const { createClient } = await import("@supabase/supabase-js");
-    const publicClient = createClient(
-      process.env["SUPABASE_URL"]!,
-      process.env["SUPABASE_PUBLISHABLE_KEY"] ?? process.env["SUPABASE_ANON_KEY"]!,
-      { auth: { persistSession: false, autoRefreshToken: false } },
-    );
+    const supabaseUrl = process.env["SUPABASE_URL"] ?? process.env["VITE_SUPABASE_URL"];
+    const supabaseKey =
+      process.env["SUPABASE_PUBLISHABLE_KEY"] ??
+      process.env["SUPABASE_ANON_KEY"] ??
+      process.env["VITE_SUPABASE_ANON_KEY"];
+    if (!supabaseUrl || !supabaseKey) {
+      return { verified: false as const, error: "Server authentication configuration is incomplete." };
+    }
+    const publicClient = createClient(supabaseUrl, supabaseKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
     const { data: session, error: otpError } = await publicClient.auth.verifyOtp({
       type: "email",
       token_hash: link.properties.hashed_token,

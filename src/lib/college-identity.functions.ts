@@ -22,12 +22,19 @@
 
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { validateDisabledAdmissionRoute } from "./security-validators";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TYPES
 // ─────────────────────────────────────────────────────────────────────────────
 export type VerificationResult =
-  | { ok: true; method: VerificationMethod; institutionId: string; institutionName: string }
+  | {
+      ok: true;
+      method: VerificationMethod;
+      status: "approved" | "pending";
+      institutionId: string;
+      institutionName: string;
+    }
   | { ok: false; reason: string };
 
 export type VerificationMethod = "email_domain" | "roster_match" | "oauth_sso" | "admin_manual";
@@ -58,78 +65,8 @@ export const verifyByEmailDomain = createServerFn({ method: "POST" })
     const d = data as { institutionId?: string };
     return { institutionId: d?.institutionId ?? null };
   })
-  .handler(async ({ context, data }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const db = supabaseAdmin as any;
-
-    // 1. Get this user's email from Supabase auth
-    const { data: authUser, error: authErr } = await db.auth.admin.getUserById(context.userId);
-    if (authErr || !authUser?.user) {
-      return { ok: false, reason: "Could not retrieve your account details." } as VerificationResult;
-    }
-
-    const email: string = authUser.user.email ?? "";
-    const domain = email.split("@")[1]?.toLowerCase();
-    if (!domain) {
-      return { ok: false, reason: "No valid email domain found on your account." } as VerificationResult;
-    }
-
-    // 2. Skip personal free-mail providers
-    const freeMailDomains = ["gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "live.com", "icloud.com"];
-    if (freeMailDomains.includes(domain)) {
-      return {
-        ok: false,
-        reason: "Personal email addresses cannot be used for institutional verification. Use your official college email.",
-      } as VerificationResult;
-    }
-
-    // 3. Query institutions for a matching domain
-    const targetId: string | null = data.institutionId;
-    let query = db.from("institutions").select("id, name, email_domains").eq("is_active", true);
-    if (targetId) query = query.eq("id", targetId);
-
-    const { data: institutions, error: instErr } = await query;
-    if (instErr || !institutions?.length) {
-      return { ok: false, reason: "No matching institution found." } as VerificationResult;
-    }
-
-    const match = (institutions as Array<{ id: string; name: string; email_domains: string[] }>).find(
-      (inst) => inst.email_domains.some((d: string) => d.toLowerCase() === domain)
-    );
-
-    if (!match) {
-      return {
-        ok: false,
-        reason: `The email domain "@${domain}" is not registered for any institution in Neo Cash. Contact your administrator.`,
-      } as VerificationResult;
-    }
-
-    // 4. Update profile: is_verified = true, institution_id = match.id
-    await db
-      .from("profiles")
-      .update({ is_verified: true, institution_id: match.id, updated_at: new Date().toISOString() })
-      .eq("id", context.userId);
-
-    // 5. Ensure wallet exists for this institution
-    await db.rpc("ensure_student_wallet", { p_institution_id: match.id });
-
-    // 6. Audit log
-    await db.from("audit_logs").insert({
-      institution_id: match.id,
-      actor_user_id: context.userId,
-      actor_name: authUser.user.email,
-      actor_role: "student",
-      action_type: "identity_verified",
-      action_description: `Student verified via email domain match: ${email}`,
-    });
-
-    return {
-      ok: true,
-      method: "email_domain",
-      institutionId: match.id,
-      institutionName: match.name,
-    } as VerificationResult;
+  .handler(async () => {
+    return validateDisabledAdmissionRoute("email_domain") as VerificationResult;
   });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -148,80 +85,78 @@ export const verifyByRoster = createServerFn({ method: "POST" })
     return { institutionId: d.institutionId, studentId: d.studentId ?? "", email: d.email ?? "" };
   })
   .handler(async ({ context, data }) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const userDb = context.supabase as any;
+
+    const { data: result, error } = await userDb.rpc("submit_admission_request", {
+      p_institution_id: data.institutionId,
+      p_student_id: data.studentId,
+      p_full_name: null,
+    });
+
+    if (error) {
+      return { ok: false, reason: error.message } as VerificationResult;
+    }
+
+    // Validate the RPC returned a known status
+    const rpcStatus = result?.status;
+    if (rpcStatus !== "approved" && rpcStatus !== "pending") {
+      return {
+        ok: false,
+        reason: `Unexpected admission status: ${String(rpcStatus ?? "missing")}`,
+      } as VerificationResult;
+    }
+
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const db = supabaseAdmin as any;
 
-    // Match on student_id OR email within the institution
-    const { data: rows, error } = await db
-      .from("student_roster")
-      .select("*")
-      .eq("institution_id", data.institutionId)
-      .or(
-        [
-          data.studentId ? `student_id.eq.${data.studentId}` : null,
-          data.email ? `email.ilike.${data.email.toLowerCase()}` : null,
-        ]
-          .filter(Boolean)
-          .join(",")
-      )
-      .limit(1);
-
-    if (error) {
-      return { ok: false, reason: "Roster lookup failed. Please try again." } as VerificationResult;
-    }
-
-    if (!rows?.length) {
-      return {
-        ok: false,
-        reason:
-          "Your student ID or email was not found in the roster for this institution. Ask your administrator to upload the student list, or contact support.",
-      } as VerificationResult;
-    }
-
-    const rosterEntry = rows[0] as RosterRow & { institution_id: string };
-
-    // Fetch institution name for the result
+    // Fetch institution name for the UI result
     const { data: inst } = await db
       .from("institutions")
       .select("name")
       .eq("id", data.institutionId)
       .single();
 
-    // Update profile with verified data from roster
-    await db
-      .from("profiles")
-      .update({
-        is_verified: true,
-        institution_id: data.institutionId,
-        student_id: rosterEntry.student_id,
-        full_name: rosterEntry.full_name,
-        department: rosterEntry.department,
-        class_year: rosterEntry.class_year ?? null,
-        section: rosterEntry.section ?? null,
-        semester: rosterEntry.semester ?? null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", context.userId);
+    const instName = inst?.name ?? "Your Institution";
 
-    // Ensure wallet
-    await db.rpc("ensure_student_wallet", { p_institution_id: data.institutionId });
+    if (rpcStatus === "approved") {
+      // Initialize wallet only for verified, approved admissions.
+      // Errors are logged but not swallowed silently — a wallet-init
+      // failure does NOT block the approved response since the user
+      // can retry wallet creation later.
+      try {
+        const { error: walletError } = await userDb.rpc("ensure_student_wallet", {
+          p_institution_id: data.institutionId,
+        });
+        if (walletError) {
+          console.error(
+            "[verifyByRoster] Wallet init failed:",
+            walletError.code ?? "unknown_error",
+          );
+        }
+      } catch (walletErr: unknown) {
+        const msg = walletErr instanceof Error ? walletErr.message : String(walletErr);
+        // Log but do not fail the admission — wallet can be retried
+        console.error(`[verifyByRoster] Wallet init failed for ${context.userId}: ${msg}`);
+      }
 
-    // Audit log
-    await db.from("audit_logs").insert({
-      institution_id: data.institutionId,
-      actor_user_id: context.userId,
-      actor_name: rosterEntry.full_name,
-      actor_role: "student",
-      action_type: "identity_verified",
-      action_description: `Student verified via roster lookup. Student ID: ${rosterEntry.student_id}`,
-    });
+      return {
+        ok: true,
+        status: "approved",
+        method: "roster_match",
+        institutionId: data.institutionId,
+        institutionName: instName,
+      } as VerificationResult;
+    }
 
+    // Pending — awaiting admin review
     return {
       ok: true,
-      method: "roster_match",
+      status: "pending",
+      method: "admin_manual",
       institutionId: data.institutionId,
-      institutionName: inst?.name ?? "Your Institution",
+      institutionName: instName,
     } as VerificationResult;
   });
 
@@ -240,68 +175,8 @@ export const verifyOAuthSSO = createServerFn({ method: "POST" })
     const d = data as { institutionId?: string };
     return { institutionId: d?.institutionId ?? null };
   })
-  .handler(async ({ context, data }) => {
-    // OAuth is essentially email domain verification on a Google-confirmed email
-    // Reuse the same domain check logic
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const db = supabaseAdmin as any;
-
-    const { data: authUser } = await db.auth.admin.getUserById(context.userId);
-    const email: string = authUser?.user?.email ?? "";
-    const provider = authUser?.user?.app_metadata?.provider ?? "google";
-    const domain = email.split("@")[1]?.toLowerCase();
-
-    if (!domain) {
-      return { ok: false, reason: "No email domain found in OAuth account." } as VerificationResult;
-    }
-
-    // Free-mail providers cannot be institutional
-    const freeMailDomains = ["gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "live.com"];
-    if (freeMailDomains.includes(domain) && !data.institutionId) {
-      return {
-        ok: false,
-        reason: `Google sign-in with @${domain} can not auto-verify institution. Please search and select your institution, then use roster lookup.`,
-      } as VerificationResult;
-    }
-
-    let query = db.from("institutions").select("id, name, email_domains").eq("is_active", true);
-    if (data.institutionId) query = query.eq("id", data.institutionId);
-
-    const { data: institutions } = await query;
-    const match = (institutions ?? []).find((inst: { id: string; name: string; email_domains: string[] }) =>
-      inst.email_domains.some((d: string) => d.toLowerCase() === domain)
-    );
-
-    if (!match) {
-      return {
-        ok: false,
-        reason: `Domain "@${domain}" not registered. If you signed in with a personal Google account, ask your admin to add you to the roster.`,
-      } as VerificationResult;
-    }
-
-    await db
-      .from("profiles")
-      .update({ is_verified: true, institution_id: match.id, updated_at: new Date().toISOString() })
-      .eq("id", context.userId);
-
-    await db.rpc("ensure_student_wallet", { p_institution_id: match.id });
-
-    await db.from("audit_logs").insert({
-      institution_id: match.id,
-      actor_user_id: context.userId,
-      actor_name: email,
-      actor_role: "student",
-      action_type: "identity_verified",
-      action_description: `Student verified via ${provider} OAuth SSO. Email: ${email}`,
-    });
-
-    return {
-      ok: true,
-      method: "oauth_sso",
-      institutionId: match.id,
-      institutionName: match.name,
-    } as VerificationResult;
+  .handler(async () => {
+    return validateDisabledAdmissionRoute("oauth_sso") as VerificationResult;
   });
 
 // ─────────────────────────────────────────────────────────────────────────────

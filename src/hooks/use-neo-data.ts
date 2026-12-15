@@ -9,15 +9,10 @@
  *   const { mutate: payFee }        = usePayFeeFromWallet();
  */
 
-import {
-  useQuery,
-  useMutation,
-  useQueryClient,
-  UseQueryResult,
-} from '@tanstack/react-query';
-import { useEffect } from 'react';
-import { toast } from 'sonner';
-import { supabase } from '@/integrations/supabase/client';
+import { useQuery, useMutation, useQueryClient, UseQueryResult } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
 import {
   profileQueries,
   profileMutations,
@@ -39,10 +34,18 @@ import {
   reminderRulesQueries,
   reminderRulesMutations,
   importLogQueries,
+  walletQueries,
   subscribeToNotifications,
   subscribeToFees,
-    subscribeToPartialApplications,
-} from '@/lib/db';
+  subscribeToPartialApplications,
+} from "@/lib/db";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// WALLET
+// ─────────────────────────────────────────────────────────────────────────────
+export function useMyWallet() {
+  return useQuery(walletQueries.mine());
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PROFILE
@@ -56,8 +59,8 @@ export function useUpdateProfile() {
   return useMutation({
     mutationFn: profileMutations.update,
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['profile'] });
-      toast.success('Profile updated successfully');
+      void qc.invalidateQueries({ queryKey: ["profile"] });
+      toast.success("Profile updated successfully");
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -69,8 +72,8 @@ export function useUploadAvatar() {
     mutationFn: ({ userId, file }: { userId: string; file: File }) =>
       profileMutations.uploadAvatar(userId, file),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['profile'] });
-      toast.success('Avatar updated');
+      void qc.invalidateQueries({ queryKey: ["profile"] });
+      toast.success("Avatar updated");
     },
     onError: (err: Error) => toast.error(`Avatar upload failed: ${err.message}`),
   });
@@ -108,8 +111,8 @@ export function usePayFeeFromWallet() {
     mutationFn: ({ feeId, amount }: { feeId: string; amount: number }) =>
       feeMutations.payFromWallet(feeId, amount),
     onSuccess: (data) => {
-      void qc.invalidateQueries({ queryKey: ['fees'] });
-            void qc.invalidateQueries({ queryKey: ['transactions'] });
+      void qc.invalidateQueries({ queryKey: ["fees"] });
+      void qc.invalidateQueries({ queryKey: ["transactions"] });
       toast.success(`Payment successful! Receipt: ${data.receipt_number}`);
     },
     onError: (err: Error) => toast.error(err.message),
@@ -121,9 +124,9 @@ export function useAssignFeesToCohort() {
   return useMutation({
     mutationFn: feeMutations.assignToCohort,
     onSuccess: (count) => {
-      void qc.invalidateQueries({ queryKey: ['fees'] });
-      void qc.invalidateQueries({ queryKey: ['student-directory'] });
-      void qc.invalidateQueries({ queryKey: ['notifications'] });
+      void qc.invalidateQueries({ queryKey: ["fees"] });
+      void qc.invalidateQueries({ queryKey: ["student-directory"] });
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
       toast.success(`Fee assigned to ${count} students`);
     },
     onError: (err: Error) => toast.error(err.message),
@@ -161,53 +164,48 @@ export function useSubmitPartialApplication() {
   return useMutation({
     mutationFn: partialApplicationMutations.submit,
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['partial-applications'] });
-      void qc.invalidateQueries({ queryKey: ['fees'] });
-      toast.success('Application submitted successfully. Admin will review shortly.');
+      void qc.invalidateQueries({ queryKey: ["partial-applications"] });
+      void qc.invalidateQueries({ queryKey: ["fees"] });
+      toast.success("Application submitted successfully. Admin will review shortly.");
     },
     onError: (err: Error) => toast.error(`Submission failed: ${err.message}`),
   });
 }
 
-export function useForwardToHead() {
+export function useAdminReviewPartial() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ applicationId, adminNotes }: { applicationId: string; adminNotes?: string }) =>
-      partialApplicationMutations.forwardToHead(applicationId, adminNotes),
+    mutationFn: (params: {
+      applicationId: string;
+      action: "forward" | "reject" | "request_changes";
+      notes?: string;
+    }) => partialApplicationMutations.adminReview(params),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['partial-applications'] });
-      void qc.invalidateQueries({ queryKey: ['notifications'] });
-      toast.success('Application forwarded to Head Executive');
+      void qc.invalidateQueries({ queryKey: ["partial-applications"] });
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
+      toast.success("Application reviewed successfully");
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error) => toast.error(`Review failed: ${err.message}`),
   });
 }
 
-export function useHeadApprovePartial() {
+export function useHeadReviewPartial() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: partialApplicationMutations.headApprove,
+    mutationFn: (params: {
+      applicationId: string;
+      action: "approve" | "reject" | "request_changes";
+      approvedAmount?: number;
+      newDeadline?: string;
+      notes?: string;
+    }) => partialApplicationMutations.headReview(params),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['partial-applications'] });
-      void qc.invalidateQueries({ queryKey: ['fees'] });
-      void qc.invalidateQueries({ queryKey: ['notifications'] });
-      toast.success('Application approved. Student has been notified.');
+      void qc.invalidateQueries({ queryKey: ["partial-applications"] });
+      void qc.invalidateQueries({ queryKey: ["fees"] });
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
+      toast.success("Application review submitted");
     },
-    onError: (err: Error) => toast.error(err.message),
-  });
-}
-
-export function useHeadRejectPartial() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ applicationId, reason }: { applicationId: string; reason: string }) =>
-      partialApplicationMutations.headReject(applicationId, reason),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['partial-applications'] });
-      void qc.invalidateQueries({ queryKey: ['notifications'] });
-      toast.success('Application rejected. Student has been notified.');
-    },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error) => toast.error(`Review failed: ${err.message}`),
   });
 }
 
@@ -227,7 +225,7 @@ export function useMarkNotificationRead() {
   return useMutation({
     mutationFn: (id: string) => notificationMutations.markRead(id),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['notifications'] });
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
     },
   });
 }
@@ -237,7 +235,7 @@ export function useMarkAllNotificationsRead() {
   return useMutation({
     mutationFn: notificationMutations.markAllRead,
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['notifications'] });
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
     },
   });
 }
@@ -255,26 +253,25 @@ export function useRealtimeSubscriptions(userId: string | null) {
     if (!userId) return;
 
     const notifChannel = subscribeToNotifications(userId, (notification) => {
-      void qc.invalidateQueries({ queryKey: ['notifications'] });
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
       // Show a live toast for incoming notifications
       toast.info(notification.title, {
         description: notification.body.slice(0, 80),
       });
     });
 
-    const feesChannel   = subscribeToFees(userId, () => {
-      void qc.invalidateQueries({ queryKey: ['fees'] });
+    const feesChannel = subscribeToFees(userId, () => {
+      void qc.invalidateQueries({ queryKey: ["fees"] });
     });
 
-    
-    const appsChannel   = subscribeToPartialApplications(userId, () => {
-      void qc.invalidateQueries({ queryKey: ['partial-applications'] });
+    const appsChannel = subscribeToPartialApplications(userId, () => {
+      void qc.invalidateQueries({ queryKey: ["partial-applications"] });
     });
 
     return () => {
       void supabase.removeChannel(notifChannel);
       void supabase.removeChannel(feesChannel);
-            void supabase.removeChannel(appsChannel);
+      void supabase.removeChannel(appsChannel);
     };
   }, [userId, qc]);
 }
@@ -301,8 +298,8 @@ export function useEnrolStudent() {
   return useMutation({
     mutationFn: studentDirectoryQueries.enrol,
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['student-directory'] });
-      toast.success('Student enrolled successfully');
+      void qc.invalidateQueries({ queryKey: ["student-directory"] });
+      toast.success("Student enrolled successfully");
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -319,7 +316,10 @@ export function useMyDonationRanking(userId: string) {
   return useQuery(donationQueries.myRanking(userId));
 }
 
-export function useTopDonors(institutionId: string, scope: 'institution' | 'national' = 'institution') {
+export function useTopDonors(
+  institutionId: string,
+  scope: "institution" | "national" = "institution",
+) {
   return useQuery(donationQueries.topDonors(institutionId, scope));
 }
 
@@ -329,9 +329,9 @@ export function useDonate() {
     mutationFn: ({ amount, message }: { amount: number; message?: string }) =>
       donationMutations.donate(amount, message),
     onSuccess: (data) => {
-      void qc.invalidateQueries({ queryKey: ['donations'] });
-            void qc.invalidateQueries({ queryKey: ['leaderboard'] });
-      void qc.invalidateQueries({ queryKey: ['transactions'] });
+      void qc.invalidateQueries({ queryKey: ["donations"] });
+      void qc.invalidateQueries({ queryKey: ["leaderboard"] });
+      void qc.invalidateQueries({ queryKey: ["transactions"] });
       toast.success(`Donated! +${data.points_awarded} Impact Points earned 🎉`, {
         description: `Receipt: ${data.receipt}`,
       });
@@ -361,14 +361,18 @@ export function useInstitutionEscalations(institutionId: string) {
 export function useCreateEscalation() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ institutionId, subject, message }: {
+    mutationFn: ({
+      institutionId,
+      subject,
+      message,
+    }: {
       institutionId: string;
       subject: string;
       message: string;
     }) => escalationMutations.create(institutionId, subject, message),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['escalations'] });
-      toast.success('Support ticket created. Our team will respond shortly.');
+      void qc.invalidateQueries({ queryKey: ["escalations"] });
+      toast.success("Support ticket created. Our team will respond shortly.");
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -383,9 +387,16 @@ export function useReplyToEscalation() {
       senderRole: string;
       text: string;
       actionType?: string;
-    }) => escalationMutations.reply(params.ticketId, params.senderName, params.senderRole, params.text, params.actionType),
+    }) =>
+      escalationMutations.reply(
+        params.ticketId,
+        params.senderName,
+        params.senderRole,
+        params.text,
+        params.actionType,
+      ),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['escalations'] });
+      void qc.invalidateQueries({ queryKey: ["escalations"] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -396,8 +407,8 @@ export function useResolveEscalation() {
   return useMutation({
     mutationFn: (ticketId: string) => escalationMutations.resolve(ticketId),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['escalations'] });
-      toast.success('Ticket resolved');
+      void qc.invalidateQueries({ queryKey: ["escalations"] });
+      toast.success("Ticket resolved");
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -428,7 +439,10 @@ export function useReminderRules(institutionId: string) {
 export function useUpdateReminderRules() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ institutionId, rules }: {
+    mutationFn: ({
+      institutionId,
+      rules,
+    }: {
       institutionId: string;
       rules: {
         weeklyReminderEnabled: boolean;
@@ -438,8 +452,8 @@ export function useUpdateReminderRules() {
       };
     }) => reminderRulesMutations.upsert(institutionId, rules),
     onSuccess: (_, vars) => {
-      void qc.invalidateQueries({ queryKey: ['reminder-rules', vars.institutionId] });
-      toast.success('Reminder rules updated');
+      void qc.invalidateQueries({ queryKey: ["reminder-rules", vars.institutionId] });
+      toast.success("Reminder rules updated");
     },
     onError: (err: Error) => toast.error(err.message),
   });

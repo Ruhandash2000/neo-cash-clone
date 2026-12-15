@@ -2,8 +2,6 @@
   "compatibility_date": "2026-09-25",
   "main": "@tanstack/react-start/server-entry",
   "name": "neo-cash-clone",
-  "compatibility_flags": [
-    "nodejs_compat"
-  ],
+  "compatibility_flags": ["nodejs_compat"],
   "no_bundle": false
 }

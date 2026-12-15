@@ -32,11 +32,51 @@ interface SampleTransaction {
 }
 
 const SAMPLE_TRANSACTIONS: SampleTransaction[] = [
-  { id: "TXN-8842", title: "Semester Tuition Fee — Q1", category: "Academic Fee", date: "2026-09-25", amount: 12500, status: "paid", reference: "REF-99201" },
-  { id: "TXN-8843", title: "Library Membership & Tech Pass", category: "Facility Fee", date: "2026-09-24", amount: 1200, status: "due", reference: "REF-99202" },
-  { id: "TXN-8844", title: "Laboratory Access Fee", category: "Lab & Practical", date: "2026-09-20", amount: 3500, status: "overdue", reference: "REF-99203" },
-  { id: "TXN-8845", title: "Financial Aid Assistance Request", category: "Waiver Application", date: "2026-09-18", amount: 4500, status: "under_review", reference: "REF-99204" },
-  { id: "TXN-8846", title: "Flood Relief Campus Fund", category: "Donation", date: "2026-09-15", amount: 1000, status: "verified", reference: "REF-99205" },
+  {
+    id: "TXN-8842",
+    title: "Semester Tuition Fee — Q1",
+    category: "Academic Fee",
+    date: "2026-09-25",
+    amount: 12500,
+    status: "paid",
+    reference: "REF-99201",
+  },
+  {
+    id: "TXN-8843",
+    title: "Library Membership & Tech Pass",
+    category: "Facility Fee",
+    date: "2026-09-24",
+    amount: 1200,
+    status: "due",
+    reference: "REF-99202",
+  },
+  {
+    id: "TXN-8844",
+    title: "Laboratory Access Fee",
+    category: "Lab & Practical",
+    date: "2026-09-20",
+    amount: 3500,
+    status: "overdue",
+    reference: "REF-99203",
+  },
+  {
+    id: "TXN-8845",
+    title: "Financial Aid Assistance Request",
+    category: "Waiver Application",
+    date: "2026-09-18",
+    amount: 4500,
+    status: "under_review",
+    reference: "REF-99204",
+  },
+  {
+    id: "TXN-8846",
+    title: "Flood Relief Campus Fund",
+    category: "Donation",
+    date: "2026-09-15",
+    amount: 1000,
+    status: "verified",
+    reference: "REF-99205",
+  },
 ];
 
 export function DesignShowcase() {
@@ -58,9 +98,7 @@ export function DesignShowcase() {
       key: "id",
       header: "Transaction ID",
       render: (item) => (
-        <div style={{ fontWeight: 700, color: "var(--theme-color-900)" }}>
-          {item.id}
-        </div>
+        <div style={{ fontWeight: 700, color: "var(--theme-color-900)" }}>{item.id}</div>
       ),
     },
     {
@@ -69,14 +107,20 @@ export function DesignShowcase() {
       render: (item) => (
         <div>
           <div style={{ fontWeight: 600, color: "#1C140E" }}>{item.title}</div>
-          <div style={{ fontSize: "0.76rem", color: "#7A685A" }}>{item.category} • {item.date}</div>
+          <div style={{ fontSize: "0.76rem", color: "#7A685A" }}>
+            {item.category} • {item.date}
+          </div>
         </div>
       ),
     },
     {
       key: "reference",
       header: "Reference",
-      render: (item) => <span style={{ fontFamily: "monospace", fontSize: "0.82rem", color: "#8A7667" }}>{item.reference}</span>,
+      render: (item) => (
+        <span style={{ fontFamily: "monospace", fontSize: "0.82rem", color: "#8A7667" }}>
+          {item.reference}
+        </span>
+      ),
     },
     {
       key: "status",
@@ -88,7 +132,13 @@ export function DesignShowcase() {
       header: "Amount",
       align: "right",
       render: (item) => (
-        <span style={{ fontWeight: 700, color: item.status === "paid" ? "#047857" : "#1C140E", fontSize: "0.95rem" }}>
+        <span
+          style={{
+            fontWeight: 700,
+            color: item.status === "paid" ? "#047857" : "#1C140E",
+            fontSize: "0.95rem",
+          }}
+        >
           ৳{item.amount.toLocaleString("en-BD", { minimumFractionDigits: 2 })}
         </span>
       ),
@@ -111,18 +161,33 @@ export function DesignShowcase() {
         }}
       >
         <div>
-          <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--theme-color-900)", textTransform: "uppercase", letterSpacing: "0.08em" }}>
+          <span
+            style={{
+              fontSize: "0.78rem",
+              fontWeight: 700,
+              color: "var(--theme-color-900)",
+              textTransform: "uppercase",
+              letterSpacing: "0.08em",
+            }}
+          >
             Phase 1 • Autumn Vibes Institutional Design System
           </span>
-          <h2 style={{ fontSize: "1.6rem", margin: "6px 0 4px", color: "#1C140E", fontWeight: 800 }}>
+          <h2
+            style={{ fontSize: "1.6rem", margin: "6px 0 4px", color: "#1C140E", fontWeight: 800 }}
+          >
             Neo Cash AI Warm Financial Operating System
           </h2>
           <p style={{ margin: 0, fontSize: "0.88rem", color: "#7A685A" }}>
-            Official Autumn Vibes tokens, typography scale, 10 institutional status badges, KPI cards, high-density financial tables, and layout primitives.
+            Official Autumn Vibes tokens, typography scale, 10 institutional status badges, KPI
+            cards, high-density financial tables, and layout primitives.
           </p>
         </div>
 
-        <NeoButton variant="primary" icon={<Sparkles size={16} />} onClick={() => setModalOpen(true)}>
+        <NeoButton
+          variant="primary"
+          icon={<Sparkles size={16} />}
+          onClick={() => setModalOpen(true)}
+        >
           Test Modal Dialog
         </NeoButton>
       </div>
@@ -136,14 +201,36 @@ export function DesignShowcase() {
           </h3>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "14px" }}>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+            gap: "14px",
+          }}
+        >
           {[
-            { label: "Primary Burnt Orange", hex: "var(--theme-color-900)", bg: "var(--theme-color-900)", textDark: false },
-            { label: "Warm Orange", hex: "var(--theme-color-500)", bg: "var(--theme-color-500)", textDark: false },
+            {
+              label: "Primary Burnt Orange",
+              hex: "var(--theme-color-900)",
+              bg: "var(--theme-color-900)",
+              textDark: false,
+            },
+            {
+              label: "Warm Orange",
+              hex: "var(--theme-color-500)",
+              bg: "var(--theme-color-500)",
+              textDark: false,
+            },
             { label: "Golden Yellow", hex: "#F7B733", bg: "#F7B733", textDark: true },
             { label: "Warm Taupe", hex: "#C49A6C", bg: "#C49A6C", textDark: false },
             { label: "Soft Beige", hex: "#EAD9C6", bg: "#EAD9C6", textDark: true },
-            { label: "Warm Ivory", hex: "var(--theme-color-50)", bg: "var(--theme-color-50)", border: "1px solid rgba(196,154,108,0.4)", textDark: true },
+            {
+              label: "Warm Ivory",
+              hex: "var(--theme-color-50)",
+              bg: "var(--theme-color-50)",
+              border: "1px solid rgba(196,154,108,0.4)",
+              textDark: true,
+            },
           ].map((c) => (
             <div
               key={c.hex}
@@ -173,7 +260,9 @@ export function DesignShowcase() {
               >
                 {c.hex}
               </div>
-              <span style={{ fontSize: "0.8rem", color: "#4A3B30", fontWeight: 600 }}>{c.label}</span>
+              <span style={{ fontSize: "0.8rem", color: "#4A3B30", fontWeight: 600 }}>
+                {c.label}
+              </span>
             </div>
           ))}
         </div>
@@ -188,25 +277,61 @@ export function DesignShowcase() {
           </h3>
         </div>
 
-        <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "10px", padding: "20px", display: "flex", flexDirection: "column", gap: "16px", boxShadow: "0 2px 6px rgba(196, 154, 108, 0.06)" }}>
+        <div
+          style={{
+            background: "#FFFFFF",
+            border: "1px solid rgba(196, 154, 108, 0.3)",
+            borderRadius: "10px",
+            padding: "20px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "16px",
+            boxShadow: "0 2px 6px rgba(196, 154, 108, 0.06)",
+          }}
+        >
           <div>
-            <span style={{ fontSize: "0.75rem", color: "#7A685A", textTransform: "uppercase" }}>Financial Numbers (Tabular Bold)</span>
-            <div style={{ fontSize: "2.2rem", fontWeight: 800, color: "#1C140E", fontFamily: "Inter, sans-serif" }}>
-              ৳24,580.00 <span style={{ fontSize: "1rem", color: "#047857", fontWeight: 600 }}>Available Balance</span>
+            <span style={{ fontSize: "0.75rem", color: "#7A685A", textTransform: "uppercase" }}>
+              Financial Numbers (Tabular Bold)
+            </span>
+            <div
+              style={{
+                fontSize: "2.2rem",
+                fontWeight: 800,
+                color: "#1C140E",
+                fontFamily: "Inter, sans-serif",
+              }}
+            >
+              ৳24,580.00{" "}
+              <span style={{ fontSize: "1rem", color: "#047857", fontWeight: 600 }}>
+                Available Balance
+              </span>
             </div>
           </div>
           <div>
-            <span style={{ fontSize: "0.75rem", color: "#7A685A", textTransform: "uppercase" }}>Page Title (28–34px Bold)</span>
-            <div style={{ fontSize: "1.875rem", fontWeight: 700, color: "#1C140E" }}>Institutional Financial Operations Center</div>
+            <span style={{ fontSize: "0.75rem", color: "#7A685A", textTransform: "uppercase" }}>
+              Page Title (28–34px Bold)
+            </span>
+            <div style={{ fontSize: "1.875rem", fontWeight: 700, color: "#1C140E" }}>
+              Institutional Financial Operations Center
+            </div>
           </div>
           <div>
-            <span style={{ fontSize: "0.75rem", color: "#7A685A", textTransform: "uppercase" }}>Section Header (17–21px Semibold)</span>
-            <div style={{ fontSize: "1.1875rem", fontWeight: 600, color: "var(--theme-color-900)" }}>Pending Fee Adjustments & Waiver Applications</div>
+            <span style={{ fontSize: "0.75rem", color: "#7A685A", textTransform: "uppercase" }}>
+              Section Header (17–21px Semibold)
+            </span>
+            <div
+              style={{ fontSize: "1.1875rem", fontWeight: 600, color: "var(--theme-color-900)" }}
+            >
+              Pending Fee Adjustments & Waiver Applications
+            </div>
           </div>
           <div>
-            <span style={{ fontSize: "0.75rem", color: "#7A685A", textTransform: "uppercase" }}>Body & Metadata (14px / 12px)</span>
+            <span style={{ fontSize: "0.75rem", color: "#7A685A", textTransform: "uppercase" }}>
+              Body & Metadata (14px / 12px)
+            </span>
             <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "#4A3B30" }}>
-              All financial transactions are cryptographically verified and backed by Neo Cash AI Security.
+              All financial transactions are cryptographically verified and backed by Neo Cash AI
+              Security.
             </p>
           </div>
         </div>
@@ -221,11 +346,26 @@ export function DesignShowcase() {
           </h3>
         </div>
 
-        <div style={{ background: "#FFFFFF", border: "1px solid rgba(196, 154, 108, 0.3)", borderRadius: "10px", padding: "20px", display: "flex", flexDirection: "column", gap: "20px", boxShadow: "0 2px 6px rgba(196, 154, 108, 0.06)" }}>
+        <div
+          style={{
+            background: "#FFFFFF",
+            border: "1px solid rgba(196, 154, 108, 0.3)",
+            borderRadius: "10px",
+            padding: "20px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "20px",
+            boxShadow: "0 2px 6px rgba(196, 154, 108, 0.06)",
+          }}
+        >
           <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center" }}>
-            <NeoButton variant="primary" icon={<CreditCard size={16} />}>Primary Burnt Orange</NeoButton>
+            <NeoButton variant="primary" icon={<CreditCard size={16} />}>
+              Primary Burnt Orange
+            </NeoButton>
             <NeoButton variant="secondary">Secondary Soft Taupe</NeoButton>
-            <NeoButton variant="outline" icon={<ShieldCheck size={16} />}>Outline Accent</NeoButton>
+            <NeoButton variant="outline" icon={<ShieldCheck size={16} />}>
+              Outline Accent
+            </NeoButton>
             <NeoButton variant="danger">Danger Action</NeoButton>
             <NeoButton variant="ghost">Ghost Button</NeoButton>
           </div>
@@ -256,8 +396,32 @@ export function DesignShowcase() {
           </h3>
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", background: "#FFFFFF", padding: "18px", borderRadius: "10px", border: "1px solid rgba(196, 154, 108, 0.3)", boxShadow: "0 2px 6px rgba(196, 154, 108, 0.06)" }}>
-          {(["paid", "due", "overdue", "pending", "approved", "rejected", "under_review", "action_required", "verified", "failed"] as StatusType[]).map((st) => (
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "12px",
+            background: "#FFFFFF",
+            padding: "18px",
+            borderRadius: "10px",
+            border: "1px solid rgba(196, 154, 108, 0.3)",
+            boxShadow: "0 2px 6px rgba(196, 154, 108, 0.06)",
+          }}
+        >
+          {(
+            [
+              "paid",
+              "due",
+              "overdue",
+              "pending",
+              "approved",
+              "rejected",
+              "under_review",
+              "action_required",
+              "verified",
+              "failed",
+            ] as StatusType[]
+          ).map((st) => (
             <StatusBadge key={st} status={st} />
           ))}
         </div>
@@ -272,7 +436,13 @@ export function DesignShowcase() {
           </h3>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "16px" }}>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+            gap: "16px",
+          }}
+        >
           <KpiCard
             title="Available Balance"
             value={24580}
@@ -312,7 +482,14 @@ export function DesignShowcase() {
 
       {/* 6. HIGH-DENSITY DATA TABLE */}
       <section>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: "16px",
+          }}
+        >
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
             <Clock size={20} style={{ color: "var(--theme-color-900)" }} />
             <h3 style={{ margin: 0, fontSize: "1.15rem", color: "#1C140E", fontWeight: 700 }}>
@@ -331,7 +508,8 @@ export function DesignShowcase() {
                   fontSize: "0.78rem",
                   fontWeight: 600,
                   borderRadius: "6px",
-                  background: selectedStatus === st ? "var(--theme-color-900)" : "var(--theme-color-50)",
+                  background:
+                    selectedStatus === st ? "var(--theme-color-900)" : "var(--theme-color-50)",
                   color: selectedStatus === st ? "#FFFFFF" : "#7A685A",
                   border: "1px solid rgba(196, 154, 108, 0.35)",
                   cursor: "pointer",
@@ -366,15 +544,23 @@ export function DesignShowcase() {
       >
         <div style={{ padding: "12px 0", color: "#4A3B30", fontSize: "0.9rem" }}>
           <p style={{ margin: "0 0 12px" }}>
-            This modal dialog demonstrates backdrop blur, controlled 14px border radius, 1px subtle taupe borders, clean Burnt Orange action buttons, and keyboard escape handling.
+            This modal dialog demonstrates backdrop blur, controlled 14px border radius, 1px subtle
+            taupe borders, clean Burnt Orange action buttons, and keyboard escape handling.
           </p>
-          <div style={{ background: "var(--theme-color-50)", padding: "14px", borderRadius: "8px", border: "1px solid rgba(196, 154, 108, 0.35)" }}>
-            <span style={{ color: "#047857", fontWeight: 700 }}>✓ Design System Status: Verified & Production Ready</span>
+          <div
+            style={{
+              background: "var(--theme-color-50)",
+              padding: "14px",
+              borderRadius: "8px",
+              border: "1px solid rgba(196, 154, 108, 0.35)",
+            }}
+          >
+            <span style={{ color: "#047857", fontWeight: 700 }}>
+              ✓ Design System Status: Verified & Production Ready
+            </span>
           </div>
         </div>
       </NeoModal>
     </div>
   );
 }
-
-

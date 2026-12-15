@@ -35,6 +35,7 @@ Before writing ANY code:
 Optimize token usage through context management, not through reduced quality.
 
 **Preferred inspection sequence:**
+
 1. Read `AGENTS.md` → `MEMORY.md` → project tree.
 2. Identify relevant files.
 3. Read only relevant sections.
@@ -44,6 +45,7 @@ Optimize token usage through context management, not through reduced quality.
 7. Update documentation/state.
 
 **Avoid:**
+
 - Re-reading unchanged files unnecessarily.
 - Re-explaining the entire project in every response.
 - Searching the repository without a specific purpose.
@@ -79,10 +81,12 @@ If documentation contradicts actual implementation, investigate the difference. 
 - **AI:** Vertex AI / Gemini for signature verification (`src/lib/signature-verification.functions.ts`).
 
 **Before introducing a new pattern:**
+
 - Verify the project doesn't already use an equivalent.
 - Maintain consistency with existing folder structure, naming, state management, API architecture, and error handling.
 
 **Before adding a dependency:**
+
 - Check existing alternatives.
 - Verify package maintenance, security, bundle impact, compatibility, license, and necessity.
 - Prefer simple, maintainable solutions.
@@ -200,11 +204,13 @@ Avoid unnecessary: API requests, database queries, component rebuilds, network c
 Testing is mandatory for meaningful code changes. When a test framework is set up:
 
 **Coverage targets:**
+
 - Minimum: 60%
 - Security-critical / auth / core business logic: significantly higher.
 - Do not write tests only to satisfy a percentage.
 
 **Testing levels:**
+
 - **Unit:** Isolated functions, validators, services, business logic.
 - **Integration:** API + database, auth + authorization, services.
 - **UI/Component:** Important UI behavior, states, validation, navigation.
@@ -233,6 +239,7 @@ Every discovered bug must be recorded in `MEMORY.md` with: Bug ID, Title, Severi
 **Use:** Product Backlog, Sprint Backlog, User Stories, Tasks, Bug Tracking, Sprint Goals, Definition of Done, Retrospective notes.
 
 **Feature format:**
+
 ```
 As a [user], I want [function], so that [benefit].
 
@@ -247,6 +254,7 @@ Technical Tasks: Frontend, Backend, Database, Security, Testing, Documentation
 ## 18. Definition of Done
 
 A feature is Done only when:
+
 - [ ] Requirements implemented
 - [ ] Code follows project architecture
 - [ ] Input validation exists
@@ -276,6 +284,7 @@ A feature is Done only when:
 ## 20. Change Verification
 
 After changing code, verify:
+
 1. Formatting (Prettier via `npm run format`)
 2. Linting (`npm run lint`)
 3. TypeScript compilation (`npm run build`)
@@ -291,6 +300,7 @@ Do not claim something works without running relevant verification.
 ## 21. Documentation Synchronization
 
 After every meaningful implementation change:
+
 - `AGENTS.md`: Only if a permanent project rule or convention changed.
 - `MEMORY.md`: When features, bugs, tests, coverage, architecture, database, API, security, or sprint status changed.
 
@@ -313,6 +323,7 @@ When making a meaningful code change, update `MEMORY.md` in the same task. Do no
 ## 24. Agent Decision Priorities
 
 When multiple valid approaches exist:
+
 1. Prefer the existing project pattern.
 2. Prefer the simplest maintainable solution.
 3. Prefer fewer dependencies.
@@ -337,6 +348,7 @@ When multiple valid approaches exist:
 ## 26. Response Efficiency
 
 After implementation, report only:
+
 - What changed
 - Important files changed
 - Tests executed and results
@@ -360,6 +372,7 @@ If the repository contradicts `MEMORY.md`, inspect actual implementation and cor
 ## 28. Change Impact Analysis
 
 Before modifying a shared component, service, database table, API, auth mechanism, or utility:
+
 - Who uses it?
 - What depends on it?
 - What tests cover it?
@@ -390,6 +403,7 @@ For every change involving auth, user data, roles, permissions, file uploads, DB
 ## 30. Design System
 
 **Autumn Palette (from `PROPOSAL.md`):**
+
 - Primary: `#D35400` (Burnt Orange)
 - Accents: `#FF8C42` (Warm Amber), `#F7B733` (Gold), `#C49A6C` (Tan)
 - Backgrounds: `#FFF7E6` (Warm Ivory), `#FFFFFF` (Clean Surface), `#FDF9F3` (Beige)
@@ -420,3 +434,15 @@ For every change involving auth, user data, roles, permissions, file uploads, DB
 - Server-only variables without prefix.
 - Reference `.env.example` for required variables.
 - Never hardcode secrets.
+
+---
+
+## 33. Cross-Account Operations Handoff
+
+- Keep CODEX_HANDOFF.md as the project's persistent, cross-account progress and operations log.
+- At the end of every meaningful implementation, review, or Antigravity phase, update its latest checkpoint with the date, current phase, completed work, changed files, exact checks and pass/fail/skip status, unverified items, and the next concrete action.
+- Distinguish independently verified results from Antigravity/user-reported results. Never claim a skipped test passed or a command succeeded unless its result supports that statement.
+- Keep a concise chronological operations log. Mark old next steps as superseded when work advances; never leave conflicting instructions.
+- Never record secrets, credentials, tokens, or real sensitive student data in the handoff.
+- A new Codex agent must read AGENTS.md, then MEMORY.md, then CODEX_HANDOFF.md, verify the Git root and working-tree state, and continue from the latest checkpoint without repeating completed work.
+- Antigravity is not visible to Codex while it runs. Prompts for Antigravity must instruct it to update CODEX_HANDOFF.md before finishing; when the user brings back results, Codex verifies them and updates the log.

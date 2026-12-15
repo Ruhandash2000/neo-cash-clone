@@ -1,6 +1,6 @@
 /**
  * Password Reset Confirmation Page (`/reset-password`)
- * 
+ *
  * Invoked when users click their password recovery link emailed via Supabase Auth.
  * Allows setting a new secure password.
  */
@@ -82,7 +82,11 @@ function ResetPassword() {
           />
 
           {status ? (
-            <p className={`auth-status auth-status--${status.tone}`} role="status" aria-live="polite">
+            <p
+              className={`auth-status auth-status--${status.tone}`}
+              role="status"
+              aria-live="polite"
+            >
               {status.message}
             </p>
           ) : null}

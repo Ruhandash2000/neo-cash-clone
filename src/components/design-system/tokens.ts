@@ -1,6 +1,6 @@
 /**
  * Neo Cash AI — Design System Tokens & Formatting Utilities
- * 
+ *
  * Official "AUTUMN VIBES" Institutional Palette:
  * - Primary Burnt Orange: var(--theme-color-900) (Major actions, primary brand, active navigation)
  * - Warm Orange: var(--theme-color-500) (Hover, secondary accents, highlights)
@@ -26,7 +26,7 @@ export const NEO_TOKENS = {
     surfaceSecondary: "var(--theme-color-50)",
     surfaceMuted: "#F5EBDF",
     surfaceDark: "#211710",
-    
+
     // Borders & Dividers
     borderSubtle: "rgba(196, 154, 108, 0.25)",
     borderStrong: "rgba(196, 154, 108, 0.45)",
@@ -60,7 +60,8 @@ export const NEO_TOKENS = {
     body: "font-weight: 400; font-size: 0.9375rem; color: #4A3B30;",
     metadata: "font-weight: 500; font-size: 0.8125rem; color: #7A685A;",
     caption: "font-weight: 500; font-size: 0.75rem; color: #8C7A6A;",
-    financialNumber: "font-weight: 800; font-size: 1.875rem; letter-spacing: -0.02em; color: #1C140E; font-feature-settings: 'tnum';",
+    financialNumber:
+      "font-weight: 800; font-size: 1.875rem; letter-spacing: -0.02em; color: #1C140E; font-feature-settings: 'tnum';",
   },
 };
 
@@ -80,16 +81,66 @@ export const STATUS_CONFIG: Record<
   StatusType,
   { label: string; bg: string; color: string; border: string }
 > = {
-  paid: { label: "Paid", bg: "rgba(16, 185, 129, 0.12)", color: "#047857", border: "rgba(16, 185, 129, 0.3)" },
-  due: { label: "Due", bg: "var(--theme-transparent)", color: "var(--theme-color-900)", border: "rgba(211, 84, 0, 0.3)" },
-  overdue: { label: "Overdue", bg: "rgba(225, 29, 72, 0.12)", color: "#BE123C", border: "rgba(225, 29, 72, 0.3)" },
-  pending: { label: "Pending", bg: "rgba(247, 183, 51, 0.18)", color: "#B45309", border: "rgba(247, 183, 51, 0.4)" },
-  approved: { label: "Approved", bg: "rgba(5, 150, 105, 0.14)", color: "#047857", border: "rgba(5, 150, 105, 0.3)" },
-  rejected: { label: "Rejected", bg: "rgba(225, 29, 72, 0.14)", color: "#C2410C", border: "rgba(225, 29, 72, 0.3)" },
-  under_review: { label: "Under Review", bg: "rgba(196, 154, 108, 0.2)", color: "#7C5C39", border: "rgba(196, 154, 108, 0.4)" },
-  action_required: { label: "Action Required", bg: "rgba(211, 84, 0, 0.14)", color: "#C2410C", border: "rgba(211, 84, 0, 0.35)" },
-  verified: { label: "Verified", bg: "rgba(13, 148, 136, 0.14)", color: "#0F766E", border: "rgba(13, 148, 136, 0.3)" },
-  failed: { label: "Failed", bg: "rgba(220, 38, 38, 0.14)", color: "#B91C1C", border: "rgba(220, 38, 38, 0.3)" },
+  paid: {
+    label: "Paid",
+    bg: "rgba(16, 185, 129, 0.12)",
+    color: "#047857",
+    border: "rgba(16, 185, 129, 0.3)",
+  },
+  due: {
+    label: "Due",
+    bg: "var(--theme-transparent)",
+    color: "var(--theme-color-900)",
+    border: "rgba(211, 84, 0, 0.3)",
+  },
+  overdue: {
+    label: "Overdue",
+    bg: "rgba(225, 29, 72, 0.12)",
+    color: "#BE123C",
+    border: "rgba(225, 29, 72, 0.3)",
+  },
+  pending: {
+    label: "Pending",
+    bg: "rgba(247, 183, 51, 0.18)",
+    color: "#B45309",
+    border: "rgba(247, 183, 51, 0.4)",
+  },
+  approved: {
+    label: "Approved",
+    bg: "rgba(5, 150, 105, 0.14)",
+    color: "#047857",
+    border: "rgba(5, 150, 105, 0.3)",
+  },
+  rejected: {
+    label: "Rejected",
+    bg: "rgba(225, 29, 72, 0.14)",
+    color: "#C2410C",
+    border: "rgba(225, 29, 72, 0.3)",
+  },
+  under_review: {
+    label: "Under Review",
+    bg: "rgba(196, 154, 108, 0.2)",
+    color: "#7C5C39",
+    border: "rgba(196, 154, 108, 0.4)",
+  },
+  action_required: {
+    label: "Action Required",
+    bg: "rgba(211, 84, 0, 0.14)",
+    color: "#C2410C",
+    border: "rgba(211, 84, 0, 0.35)",
+  },
+  verified: {
+    label: "Verified",
+    bg: "rgba(13, 148, 136, 0.14)",
+    color: "#0F766E",
+    border: "rgba(13, 148, 136, 0.3)",
+  },
+  failed: {
+    label: "Failed",
+    bg: "rgba(220, 38, 38, 0.14)",
+    color: "#B91C1C",
+    border: "rgba(220, 38, 38, 0.3)",
+  },
 };
 
 /** Format numeric values into Taka currency string */
@@ -100,5 +151,3 @@ export function formatTaka(amount: number, includeDecimals = true): string {
   });
   return `৳${formatted}`;
 }
-
-

@@ -31,12 +31,7 @@ export const NeoButton: React.FC<NeoButtonProps> = ({
       outline: "none",
       border: "none",
       fontSize: size === "sm" ? "0.8rem" : size === "lg" ? "1rem" : "0.88rem",
-      padding:
-        size === "sm"
-          ? "6px 12px"
-          : size === "lg"
-          ? "12px 24px"
-          : "9px 18px",
+      padding: size === "sm" ? "6px 12px" : size === "lg" ? "12px 24px" : "9px 18px",
     };
 
     switch (variant) {
@@ -87,7 +82,12 @@ export const NeoButton: React.FC<NeoButtonProps> = ({
   };
 
   return (
-    <button style={{ ...getStyles(), ...style }} disabled={disabled} className={className} {...props}>
+    <button
+      style={{ ...getStyles(), ...style }}
+      disabled={disabled}
+      className={className}
+      {...props}
+    >
       {icon && <span style={{ display: "inline-flex" }}>{icon}</span>}
       {children}
     </button>
@@ -105,13 +105,29 @@ export const NeoInput: React.FC<NeoInputProps> = ({ label, icon, error, style, .
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "6px", width: "100%" }}>
       {label && (
-        <label style={{ fontSize: "0.78rem", fontWeight: 700, color: "#7A685A", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+        <label
+          style={{
+            fontSize: "0.78rem",
+            fontWeight: 700,
+            color: "#7A685A",
+            textTransform: "uppercase",
+            letterSpacing: "0.05em",
+          }}
+        >
           {label}
         </label>
       )}
       <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
         {icon && (
-          <span style={{ position: "absolute", left: "12px", color: "#8A7667", pointerEvents: "none", display: "flex" }}>
+          <span
+            style={{
+              position: "absolute",
+              left: "12px",
+              color: "#8A7667",
+              pointerEvents: "none",
+              display: "flex",
+            }}
+          >
             {icon}
           </span>
         )}
@@ -186,15 +202,35 @@ export const NeoModal: React.FC<NeoModalProps> = ({
           overflowY: "auto",
         }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "20px", borderBottom: "1px solid rgba(196, 154, 108, 0.25)", paddingBottom: "16px" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            marginBottom: "20px",
+            borderBottom: "1px solid rgba(196, 154, 108, 0.25)",
+            paddingBottom: "16px",
+          }}
+        >
           <div>
-            <h3 style={{ margin: 0, fontSize: "1.2rem", color: "#1C140E", fontWeight: 700 }}>{title}</h3>
-            {subtitle && <p style={{ margin: "4px 0 0", fontSize: "0.82rem", color: "#7A685A" }}>{subtitle}</p>}
+            <h3 style={{ margin: 0, fontSize: "1.2rem", color: "#1C140E", fontWeight: 700 }}>
+              {title}
+            </h3>
+            {subtitle && (
+              <p style={{ margin: "4px 0 0", fontSize: "0.82rem", color: "#7A685A" }}>{subtitle}</p>
+            )}
           </div>
           <button
             type="button"
             onClick={onClose}
-            style={{ background: "none", border: "none", color: "#8A7667", fontSize: "1.2rem", cursor: "pointer", padding: "4px" }}
+            style={{
+              background: "none",
+              border: "none",
+              color: "#8A7667",
+              fontSize: "1.2rem",
+              cursor: "pointer",
+              padding: "4px",
+            }}
           >
             ✕
           </button>
@@ -203,7 +239,15 @@ export const NeoModal: React.FC<NeoModalProps> = ({
         <div style={{ marginBottom: footer ? "20px" : 0 }}>{children}</div>
 
         {footer && (
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px", borderTop: "1px solid rgba(196, 154, 108, 0.25)", paddingTop: "16px" }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "flex-end",
+              gap: "12px",
+              borderTop: "1px solid rgba(196, 154, 108, 0.25)",
+              paddingTop: "16px",
+            }}
+          >
             {footer}
           </div>
         )}
@@ -211,5 +255,3 @@ export const NeoModal: React.FC<NeoModalProps> = ({
     </div>
   );
 };
-
-
