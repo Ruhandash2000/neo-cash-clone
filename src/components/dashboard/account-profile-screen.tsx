@@ -14,6 +14,7 @@ import {
 
 import { AvatarUpload } from "@/components/ui/avatar-upload";
 import { StudentAcademicProfileEditor } from "@/components/dashboard/student-academic-profile-editor";
+import { StudentIdentityDocumentCard } from "@/components/verification/student-identity-document-card";
 import { biometricsAvailable, enrollBiometric } from "@/lib/biometrics";
 import { useNeoStore } from "@/lib/neo-cash-store";
 import { useTheme, type ColorTheme } from "@/lib/theme-provider";
@@ -255,6 +256,12 @@ export function AccountProfileScreen({
             userId={store.currentSessionUser?.id ?? ""}
             institutionId={store.currentSessionUser?.institutionId ?? ""}
           />
+        </section>
+      )}
+
+      {store.role === "student" && (
+        <section style={cardStyle}>
+          <StudentIdentityDocumentCard userId={store.currentSessionUser?.id ?? ""} />
         </section>
       )}
 

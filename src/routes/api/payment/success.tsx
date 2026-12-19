@@ -12,13 +12,15 @@ function PaymentSuccessPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const tranId = params.get("tran_id") ?? "";
+    const tranId = params.get("tran_id") ?? params.get("mer_txnid") ?? "";
     const purpose =
+      params.get("opt_c") ||
       params.get("value_c") ||
       params.get("purpose") ||
       (tranId.startsWith("WLT") ? "wallet_topup" : "fee_payment");
-    const amount = params.get("amount") || params.get("currency_amount") || "";
-    const feeId = params.get("value_d") || params.get("fee_id") || "";
+    const amount =
+      params.get("amount") || params.get("amount_original") || params.get("currency_amount") || "";
+    const feeId = params.get("opt_d") || params.get("value_d") || params.get("fee_id") || "";
 
     const searchParams = new URLSearchParams();
     searchParams.set("payment", "success");
@@ -59,13 +61,15 @@ function PaymentSuccessPage() {
 
   const handleManualReturn = () => {
     const params = new URLSearchParams(window.location.search);
-    const tranId = params.get("tran_id") ?? "";
+    const tranId = params.get("tran_id") ?? params.get("mer_txnid") ?? "";
     const purpose =
+      params.get("opt_c") ||
       params.get("value_c") ||
       params.get("purpose") ||
       (tranId.startsWith("WLT") ? "wallet_topup" : "fee_payment");
-    const amount = params.get("amount") || params.get("currency_amount") || "";
-    const feeId = params.get("value_d") || params.get("fee_id") || "";
+    const amount =
+      params.get("amount") || params.get("amount_original") || params.get("currency_amount") || "";
+    const feeId = params.get("opt_d") || params.get("value_d") || params.get("fee_id") || "";
 
     const searchParams = new URLSearchParams();
     searchParams.set("payment", "success");

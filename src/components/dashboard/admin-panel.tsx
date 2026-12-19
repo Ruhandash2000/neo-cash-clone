@@ -11,7 +11,7 @@
  * - Primary Action: var(--theme-color-900) (Burnt Orange)
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   useNeoStore,
   StudentRecord,
@@ -22,6 +22,7 @@ import {
 } from "@/lib/neo-cash-store";
 import {
   useAdminReviewPartial,
+  useAdminApproveGuardianException,
   useHeadReviewPartial,
   useAdminApplicationQueue,
 } from "@/hooks/use-neo-data";
@@ -76,6 +77,11 @@ import { AdminAnalyticsDashboard } from "@/components/dashboard/admin-analytics-
 import { NotionSyncModal } from "@/components/integrations/notion-sync-modal";
 import { AcademicOperationsPanel } from "@/components/dashboard/academic-operations-panel";
 import { showsAdminAcademicOperations } from "@/lib/dashboard-navigation";
+import {
+  getPartialApplicationDocumentLinks,
+  type PartialApplicationDocumentLink,
+  type PartialApplicationReviewData,
+} from "@/lib/partial-payment.functions";
 
 export function AdminPanel({
   activeTab,
@@ -165,14 +171,52 @@ export function AdminPanel({
 
   // Selected Application for Review Modal
   const [reviewApp, setReviewApp] = useState<PartialApplication | null>(null);
+  const [reviewDocuments, setReviewDocuments] = useState<PartialApplicationDocumentLink[]>([]);
+  const [reviewVerification, setReviewVerification] =
+    useState<PartialApplicationReviewData["verification"]>(null);
+  const [reviewDocumentsLoading, setReviewDocumentsLoading] = useState(false);
+  const [reviewDocumentsError, setReviewDocumentsError] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
+  const [adminExceptionDays, setAdminExceptionDays] = useState(14);
 
   const { mutate: adminReviewPartial } = useAdminReviewPartial();
+  const { mutate: adminApproveException } = useAdminApproveGuardianException();
   const { mutate: headReviewPartial } = useHeadReviewPartial();
   const { data: dbApplications = [] } = useAdminApplicationQueue(
     store.currentSessionUser?.institutionId || "",
   );
   const partialApplications = dbApplications as unknown as PartialApplication[]; // map for ui components
+  const reviewAppId = reviewApp?.id;
+  const reviewIsAdminException = reviewApp?.guardianApprovalMode === "admin_exception";
+
+  useEffect(() => {
+    if (!reviewAppId) {
+      setReviewDocuments([]);
+      setReviewVerification(null);
+      setReviewDocumentsError("");
+      return;
+    }
+    let active = true;
+    setReviewDocumentsLoading(true);
+    setReviewDocuments([]);
+    setReviewVerification(null);
+    setReviewDocumentsError("");
+    void getPartialApplicationDocumentLinks({ data: { appId: reviewAppId } })
+      .then((documents) => {
+        if (!active) return;
+        setReviewDocuments(documents.documents);
+        setReviewVerification(documents.verification);
+      })
+      .catch(() => {
+        if (active) setReviewDocumentsError("Private documents are unavailable for this review.");
+      })
+      .finally(() => {
+        if (active) setReviewDocumentsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [reviewAppId]);
 
   // Phase 16 — Partial Payment Admin Review Queue State
   const [appFilterTab, setAppFilterTab] = useState<
@@ -807,6 +851,19 @@ export function AdminPanel({
     );
     setReviewApp(null);
     alert(`Application ${appId} forwarded to Head / Director for executive sign-off!`);
+  };
+
+  const handleAdminApproveException = (appId: string) => {
+    if (rejectionReason.trim().length < 5) return alert("Add an Admin approval note.");
+    adminApproveException(
+      { appId, settlementDays: adminExceptionDays, notes: rejectionReason.trim() },
+      {
+        onSuccess: () => {
+          setReviewApp(null);
+          setRejectionReason("");
+        },
+      },
+    );
   };
 
   const handleRequestChangesByAdmin = (appId: string) => {
@@ -7479,7 +7536,7 @@ export function AdminPanel({
                                 fontWeight: 800,
                               }}
                             >
-                              {app.aiMatchScore || 96.4}% Score (PASS)
+                              {app.aiMatchScore.toFixed(0)}% AI score
                             </span>
                           </td>
 
@@ -7938,7 +7995,7 @@ export function AdminPanel({
                       display: "block",
                     }}
                   >
-                    Guardian Contact & NID Info
+                    Guardian & Parent Details
                   </span>
                   <strong
                     style={{
@@ -7948,10 +8005,12 @@ export function AdminPanel({
                       marginTop: "2px",
                     }}
                   >
-                    {reviewApp.guardianName}
+                    {reviewApp.guardianName || "No guardian signature submitted"}
                   </strong>
                   <span style={{ fontSize: "0.78rem", color: "#66564A" }}>
-                    Phone: {reviewApp.guardianPhone}
+                    {reviewApp.guardianPhone
+                      ? `Phone: ${reviewApp.guardianPhone}`
+                      : "No guardian phone supplied"}
                   </span>
                   <div
                     style={{
@@ -7961,7 +8020,9 @@ export function AdminPanel({
                       fontWeight: 700,
                     }}
                   >
-                    📄 NID Document: {reviewApp.guardianIdDocUrl || "NID-884920-VERIFIED.pdf"}
+                    {reviewApp.guardianApprovalMode === "admin_exception"
+                      ? "Guardian signature exception requested"
+                      : `${reviewApp.guardianRelation ?? "Parent"} name match: ${reviewApp.guardianRelationVerified ? "verified" : "not verified"}`}
                   </div>
                 </div>
               </div>
@@ -8085,7 +8146,7 @@ export function AdminPanel({
                   <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                     <Sparkles size={16} color="#047857" />
                     <strong style={{ fontSize: "0.9rem", color: "#047857" }}>
-                      AI Signature Comparison Analysis
+                      Guardian Identity & Signature Check
                     </strong>
                   </div>
                   <span
@@ -8098,69 +8159,55 @@ export function AdminPanel({
                       fontWeight: 800,
                     }}
                   >
-                    Match Score: {reviewApp.aiMatchScore || 96.4}% (VERIFIED PASS)
+                    {reviewVerification?.similarityScore != null
+                      ? `Signature match: ${reviewVerification.similarityScore.toFixed(0)}%`
+                      : "No signature score"}
                   </span>
                 </div>
 
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                   <div
-                    style={{
-                      background: "var(--theme-color-50)",
-                      border: "1px solid rgba(196, 154, 108, 0.25)",
-                      borderRadius: "8px",
-                      padding: "10px",
-                      textAlign: "center",
-                    }}
+                    style={{ background: "var(--theme-color-50)", borderRadius: 8, padding: 10 }}
                   >
-                    <span style={{ fontSize: "0.74rem", color: "#8C7A6A", display: "block" }}>
-                      Student Signature Canvas
+                    <span style={{ fontSize: ".74rem", color: "#8C7A6A", display: "block" }}>
+                      Parent on student identity document
                     </span>
-                    <strong
-                      style={{
-                        fontFamily: "cursive",
-                        fontSize: "1rem",
-                        color: "#241A14",
-                        display: "block",
-                        marginTop: "4px",
-                      }}
-                    >
-                      {reviewApp.studentName}
+                    <strong style={{ color: "#241A14" }}>
+                      {reviewVerification?.studentParentName || "Not extracted"}
                     </strong>
                   </div>
-
                   <div
-                    style={{
-                      background: "var(--theme-color-50)",
-                      border: "1px solid rgba(196, 154, 108, 0.25)",
-                      borderRadius: "8px",
-                      padding: "10px",
-                      textAlign: "center",
-                    }}
+                    style={{ background: "var(--theme-color-50)", borderRadius: 8, padding: 10 }}
                   >
-                    <span style={{ fontSize: "0.74rem", color: "#8C7A6A", display: "block" }}>
-                      Guardian Signature Canvas
+                    <span style={{ fontSize: ".74rem", color: "#8C7A6A", display: "block" }}>
+                      Name on guardian NID
                     </span>
-                    <strong
-                      style={{
-                        fontFamily: "cursive",
-                        fontSize: "1rem",
-                        color: "#241A14",
-                        display: "block",
-                        marginTop: "4px",
-                      }}
-                    >
-                      {reviewApp.guardianName}
+                    <strong style={{ color: "#241A14" }}>
+                      {reviewVerification?.guardianIdName || "Not extracted"}
                     </strong>
                   </div>
                 </div>
-
-                <p style={{ margin: 0, fontSize: "0.76rem", color: "#66564A" }}>
-                  AI Verification: Biometric curvature match score <strong>96.4%</strong>. NID name
-                  string matches guardian signature record.
+                <p style={{ margin: 0, fontSize: ".76rem", color: "#66564A" }}>
+                  Parent relationship: {reviewVerification?.guardianRelation ?? "Not selected"}
+                  <br />
+                  {reviewVerification?.guardianRelationMatched &&
+                  reviewVerification.guardianNameMatched
+                    ? "Parent and guardian names matched"
+                    : "Parent-name match not confirmed"}
+                  <br />
+                  {"Signed application: "}
+                  {reviewVerification?.applicationFormValid
+                    ? "readable and student-matched"
+                    : "not verified"}
                 </p>
+                {reviewVerification?.reasoning && (
+                  <p style={{ margin: 0, fontSize: ".76rem", color: "#66564A" }}>
+                    AI note: {reviewVerification.reasoning}
+                  </p>
+                )}
               </div>
 
-              {/* PREVIOUS APPLICATIONS HISTORY */}
+              {/* Short-lived, tenant-scoped links to private documents under review. */}
               <div
                 style={{
                   background: "var(--theme-color-50)",
@@ -8171,8 +8218,27 @@ export function AdminPanel({
                   color: "#66564A",
                 }}
               >
-                <strong>Prior Applications History:</strong> 1 previous application (APP-8910)
-                approved by Executive Head on 2026-08-15. No defaults.
+                <strong>Private application documents</strong>
+                {reviewDocumentsLoading && <p style={{ margin: "6px 0 0" }}>Loading documents…</p>}
+                {reviewDocumentsError && (
+                  <p style={{ margin: "6px 0 0" }}>{reviewDocumentsError}</p>
+                )}
+                {!reviewDocumentsLoading &&
+                  !reviewDocumentsError &&
+                  reviewDocuments.length === 0 && (
+                    <p style={{ margin: "6px 0 0" }}>No review documents are attached.</p>
+                  )}
+                {reviewDocuments.length > 0 && (
+                  <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                    {reviewDocuments.map((document) => (
+                      <li key={document.id}>
+                        <a href={document.url} target="_blank" rel="noreferrer">
+                          {document.type.replaceAll("_", " ")}: {document.fileName}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </div>
 
@@ -8189,8 +8255,9 @@ export function AdminPanel({
               }}
             >
               <div style={{ fontSize: "0.8rem", color: "var(--theme-color-900)", fontWeight: 700 }}>
-                Rule: Admin does NOT grant final approval. Admin reviews, verifies, and forwards to
-                Executive Head for final sign-off.
+                {reviewIsAdminException
+                  ? "This is a no-signature exception request. Admin may approve it directly after reviewing the written explanation."
+                  : "Admin reviews and forwards guardian-signature applications to the Executive Head for final review."}
               </div>
 
               <div style={{ display: "flex", gap: "10px" }}>
@@ -8198,6 +8265,7 @@ export function AdminPanel({
                   type="text"
                   placeholder="Enter feedback notes or rejection reasons if requesting changes or declining..."
                   value={rejectionReason}
+                  maxLength={1000}
                   onChange={(e) => setRejectionReason(e.target.value)}
                   style={{
                     flex: 1,
@@ -8248,28 +8316,75 @@ export function AdminPanel({
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => handleForwardToHead(reviewApp.id)}
-                style={{
-                  background: "var(--theme-color-900)",
-                  color: "#FFFFFF",
-                  border: "none",
-                  padding: "12px 20px",
-                  borderRadius: "10px",
-                  fontWeight: 800,
-                  fontSize: "0.9rem",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "8px",
-                  boxShadow: "0 4px 12px rgba(211, 84, 0, 0.25)",
-                }}
-              >
-                <CheckCircle2 size={18} /> Verify & Forward to Executive Head (Awaiting Head
-                Approval)
-              </button>
+              {reviewIsAdminException && (
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                  <label
+                    htmlFor="admin-exception-days"
+                    style={{ fontSize: ".8rem", fontWeight: 700 }}
+                  >
+                    Full payment window
+                  </label>
+                  <select
+                    id="admin-exception-days"
+                    value={adminExceptionDays}
+                    onChange={(event) => setAdminExceptionDays(Number(event.target.value))}
+                    style={{
+                      padding: "9px 12px",
+                      borderRadius: 8,
+                      border: "1px solid rgba(196,154,108,.5)",
+                    }}
+                  >
+                    {Array.from({ length: 17 }, (_, index) => index + 14).map((days) => (
+                      <option key={days} value={days}>
+                        {days} days
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => handleAdminApproveException(reviewApp.id)}
+                    style={{
+                      flex: 1,
+                      minWidth: 220,
+                      background: "#047857",
+                      color: "#fff",
+                      border: 0,
+                      padding: "11px 16px",
+                      borderRadius: 9,
+                      fontWeight: 800,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <CheckCircle2 size={16} style={{ verticalAlign: "middle", marginRight: 6 }} />
+                    Approve exception request
+                  </button>
+                </div>
+              )}
+
+              {!reviewIsAdminException && (
+                <button
+                  type="button"
+                  onClick={() => handleForwardToHead(reviewApp.id)}
+                  style={{
+                    background: "var(--theme-color-900)",
+                    color: "#FFFFFF",
+                    border: "none",
+                    padding: "12px 20px",
+                    borderRadius: "10px",
+                    fontWeight: 800,
+                    fontSize: "0.9rem",
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "8px",
+                    boxShadow: "0 4px 12px rgba(211, 84, 0, 0.25)",
+                  }}
+                >
+                  <CheckCircle2 size={18} /> Verify & Forward to Executive Head (Awaiting Head
+                  Approval)
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -47,15 +47,30 @@ function timeAgo(iso: string): string {
 function notifBg(type: string): string {
   if (type === "success" || type.includes("approved") || type.includes("topup"))
     return "rgba(4,120,87,0.08)";
-  if (type === "error" || type.includes("rejected")) return "rgba(220,38,38,0.07)";
-  if (type === "warning" || type.includes("pending")) return "rgba(217,119,6,0.08)";
+  if (
+    type === "error" ||
+    type.includes("rejected") ||
+    type.includes("overdue") ||
+    type.includes("red_alert") ||
+    type.includes("failed")
+  )
+    return "rgba(220,38,38,0.1)";
+  if (type === "warning" || type.includes("pending") || type.includes("reminder"))
+    return "rgba(217,119,6,0.08)";
   return "rgba(211,84,0,0.06)";
 }
 
 function notifDot(type: string): string {
   if (type === "success" || type.includes("approved")) return "#047857";
-  if (type === "error" || type.includes("rejected")) return "#DC2626";
-  if (type === "warning" || type.includes("pending")) return "#D97706";
+  if (
+    type === "error" ||
+    type.includes("rejected") ||
+    type.includes("overdue") ||
+    type.includes("red_alert") ||
+    type.includes("failed")
+  )
+    return "#DC2626";
+  if (type === "warning" || type.includes("pending") || type.includes("reminder")) return "#D97706";
   return "var(--theme-color-900)";
 }
 
@@ -353,7 +368,10 @@ export function NotificationBell({ userId }: Props) {
                 </p>
               </div>
             ) : (
-              all.map((n) => (
+              all.map((n) => {
+                const isRedAlert =
+                  n.type.includes("overdue") || n.type.includes("red_alert");
+                return (
                 <div
                   key={n.id}
                   onClick={() => markOneRead(n)}
@@ -361,6 +379,7 @@ export function NotificationBell({ userId }: Props) {
                     padding: "12px 16px",
                     background: n.is_read ? "transparent" : notifBg(n.type),
                     borderBottom: "1px solid rgba(0,0,0,0.04)",
+                    borderLeft: isRedAlert ? "3px solid #DC2626" : "3px solid transparent",
                     cursor: "pointer",
                     display: "flex",
                     gap: "10px",
@@ -400,7 +419,26 @@ export function NotificationBell({ userId }: Props) {
                         alignItems: "center",
                       }}
                     >
-                      {n.title}
+                      <span style={{ color: isRedAlert ? "#B91C1C" : undefined }}>
+                        {n.title}
+                      </span>
+                      {isRedAlert && (
+                        <span
+                          style={{
+                            background: "rgba(220,38,38,0.14)",
+                            color: "#B91C1C",
+                            border: "1px solid rgba(220,38,38,0.28)",
+                            padding: "1px 5px",
+                            borderRadius: "4px",
+                            fontSize: "0.6rem",
+                            fontWeight: 800,
+                            textTransform: "uppercase",
+                            flexShrink: 0,
+                          }}
+                        >
+                          Red Alert
+                        </span>
+                      )}
                       {n.source === "local" && (
                         <span
                           style={{
@@ -455,7 +493,8 @@ export function NotificationBell({ userId }: Props) {
                     </button>
                   )}
                 </div>
-              ))
+                );
+              })
             )}
           </div>
 

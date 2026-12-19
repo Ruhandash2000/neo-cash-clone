@@ -355,7 +355,7 @@ export function WalletTopUpModal({ institutionId, currentBalance, onClose }: Pro
           >
             <ShieldCheck size={14} style={{ color: "#047857", flexShrink: 0, marginTop: "1px" }} />
             <span>
-              Powered by <strong style={{ color: "#241A14" }}>SSLCommerz Sandbox</strong>. Payments
+              Powered by <strong style={{ color: "#241A14" }}>aamarPay Sandbox</strong>. Payments
               are secured with 256-bit SSL encryption. No card details stored by Neo Cash.
             </span>
           </div>
@@ -403,7 +403,7 @@ export function WalletTopUpModal({ institutionId, currentBalance, onClose }: Pro
               color: "#8C7A6A",
             }}
           >
-            You will be redirected to the SSLCommerz secure payment page.
+            You will be redirected to the aamarPay secure payment page.
           </p>
         </div>
       </div>

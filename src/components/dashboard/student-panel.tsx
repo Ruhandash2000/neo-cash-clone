@@ -35,6 +35,8 @@ import { AIBus } from "@/components/ai/floating-ai";
 import { useNeoStore, Fee, Transaction, PartialApplication } from "@/lib/neo-cash-store";
 
 import { DocumentUploadVerifier } from "@/components/verification/document-upload-verifier";
+import { StudentIdentityDocumentCard } from "@/components/verification/student-identity-document-card";
+import { createPartialDraft } from "@/lib/partial-payment.functions";
 
 import { generatePaymentReceipt } from "@/lib/receipt-generator";
 
@@ -178,24 +180,27 @@ export function StudentPanel({
 
   // Partial Payment Application Modal State
 
-  /**
-   * VERIFICATION_DEMO_MODE — set VITE_VERIFICATION_DEMO_MODE=true in .env to
-   * bypass the real Supabase upload + Gemini AI call.  In demo mode the
-   * submit button is always enabled and a "Verified — Demo Mode" badge is
-   * shown instead of the upload boxes.
-   */
-  const VERIFICATION_DEMO_MODE =
-    (import.meta.env as Record<string, string>)["VITE_VERIFICATION_DEMO_MODE"] === "true";
-
   const [selectedPartialFee, setSelectedPartialFee] = useState<Fee | null>(null);
 
   const [partialRequestedAmount, setPartialRequestedAmount] = useState<number>(3000);
 
   const [partialReason, setPartialReason] = useState("");
-  const [guardianName, setGuardianName] = useState("Robert Paul");
-  const [guardianPhone, setGuardianPhone] = useState("+880 1711-998877");
-  const [isAiScanning, setIsAiScanning] = useState(false);
-  const [aiScanResult, setAiScanResult] = useState<{ score: number; status: string } | null>(null);
+  const [guardianName, setGuardianName] = useState("");
+  const [guardianPhone, setGuardianPhone] = useState("");
+  const [guardianRelation, setGuardianRelation] = useState<"mother" | "father">("mother");
+  const [guardianApprovalMode, setGuardianApprovalMode] = useState<
+    "guardian_signature" | "admin_exception"
+  >("guardian_signature");
+  const [guardianExceptionReason, setGuardianExceptionReason] = useState("");
+  const [settlementDays, setSettlementDays] = useState(14);
+  const [studentIdentityDocument, setStudentIdentityDocument] = useState<{
+    id: string;
+    kind: "nid" | "birth_registration";
+    uploadedAt: string;
+  } | null>(null);
+  const [partialDraftId, setPartialDraftId] = useState("");
+  const [showDocumentVerifier, setShowDocumentVerifier] = useState(false);
+  const [isStartingVerification, setIsStartingVerification] = useState(false);
   const [partialSubmitMsg, setPartialSubmitMsg] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
@@ -206,15 +211,6 @@ export function StudentPanel({
     import("@/lib/signature-verification.functions").SignatureVerificationResult;
   const [docVerificationResult, setDocVerificationResult] =
     useState<SignatureVerificationResult | null>(null);
-
-  /**
-   * Stable client-side ID for the upcoming partial-payment application.
-   * Passed to DocumentUploadVerifier as partialAppId so the document rows
-   * have a FK reference before the application is formally inserted.
-   */
-  const [tempAppId] = useState<string>(
-    () => `temp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-  );
 
   // Donation Form State
 
@@ -338,89 +334,162 @@ export function StudentPanel({
     }, 1200);
   };
 
-  const startAiSignatureScan = () => {
-    setIsAiScanning(true);
-
-    setAiScanResult(null);
-
-    setTimeout(() => {
-      setIsAiScanning(false);
-
-      setAiScanResult({ score: 96, status: "High Similarity Match" });
-    }, 1500);
+  const startGuardianDocumentVerification = async () => {
+    if (!selectedPartialFee) return;
+    if (!studentIdentityDocument) {
+      setPartialSubmitMsg({
+        ok: false,
+        text: "Upload your NID or birth registration in your profile first.",
+      });
+      return;
+    }
+    if (!partialReason.trim() || partialReason.trim().length < 10) {
+      setPartialSubmitMsg({ ok: false, text: "Please explain why you need partial payment." });
+      return;
+    }
+    if (!guardianName.trim() || !guardianPhone.trim()) {
+      setPartialSubmitMsg({
+        ok: false,
+        text: "Enter the selected parent’s name and phone number.",
+      });
+      return;
+    }
+    setIsStartingVerification(true);
+    setPartialSubmitMsg(null);
+    try {
+      const draft = await createPartialDraft({
+        data: {
+          feeId: selectedPartialFee.id,
+          requestedAmount: Number(partialRequestedAmount),
+          reason: partialReason.trim(),
+          hardshipStatement: partialReason.trim(),
+          guardianName: guardianName.trim(),
+          guardianPhone: guardianPhone.trim(),
+        },
+      });
+      setPartialDraftId(draft.application_id);
+      setShowDocumentVerifier(true);
+    } catch (error) {
+      setPartialSubmitMsg({
+        ok: false,
+        text: error instanceof Error ? error.message : "Could not start document verification.",
+      });
+    } finally {
+      setIsStartingVerification(false);
+    }
   };
 
-  const handlePartialSubmit = (e: React.FormEvent) => {
+  const handlePartialSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPartialFee) return;
 
-    if (!partialReason.trim()) {
-      setPartialSubmitMsg({ ok: false, text: "Please enter your reason for partial payment." });
+    if (!studentIdentityDocument) {
+      setPartialSubmitMsg({
+        ok: false,
+        text: "Upload your NID or birth registration in your profile first.",
+      });
       return;
     }
-
-    // ── Verification gate ─────────────────────────────────────────────────────
-    if (!VERIFICATION_DEMO_MODE) {
-      if (!docVerificationResult || !docVerificationResult.ok) {
+    if (!partialReason.trim() || partialReason.trim().length < 10) {
+      setPartialSubmitMsg({ ok: false, text: "Please explain why you need partial payment." });
+      return;
+    }
+    if (guardianApprovalMode === "admin_exception" && guardianExceptionReason.trim().length < 10) {
+      setPartialSubmitMsg({
+        ok: false,
+        text: "Explain why the guardian signature is unavailable.",
+      });
+      return;
+    }
+    if (guardianApprovalMode === "guardian_signature") {
+      if (
+        !docVerificationResult?.ok ||
+        !docVerificationResult.guardianRelationMatched ||
+        !docVerificationResult.guardianNameMatched ||
+        !docVerificationResult.applicationFormValid ||
+        (docVerificationResult.similarityScore ?? 0) < 50 ||
+        !docVerificationResult.guardianIdDocId ||
+        !docVerificationResult.applicationDocId
+      ) {
         setPartialSubmitMsg({
           ok: false,
-          text: "🔒 Document verification is required. Please upload both documents and run the AI signature check first.",
+          text: "The parent names, complete application, and signature must pass verification. Correct the documents or choose Admin review if a signature is unavailable.",
         });
         return;
       }
-      const verScore = docVerificationResult.similarityScore ?? 0;
-      if (docVerificationResult.verdict === "rejected" || verScore < 50) {
-        setPartialSubmitMsg({
-          ok: false,
-          text: `❌ Signature verification failed (score: ${verScore.toFixed(0)}%). Please re-upload clear document images and try again.`,
-        });
+      if (!guardianName.trim() || !guardianPhone.trim()) {
+        setPartialSubmitMsg({ ok: false, text: "Enter the guardian name and phone number." });
         return;
       }
     }
 
-    const verScore = docVerificationResult?.similarityScore ?? (VERIFICATION_DEMO_MODE ? 96 : 0);
-    const verVerdict =
-      docVerificationResult?.verdict ?? (VERIFICATION_DEMO_MODE ? "verified" : "pending");
-    const verId = docVerificationResult?.verificationId ?? tempAppId;
+    let appId = partialDraftId;
+    const finalReason =
+      guardianApprovalMode === "admin_exception"
+        ? `${partialReason.trim()}\n\nGuardian signature unavailable: ${guardianExceptionReason.trim()}`
+        : partialReason.trim();
+    if (!appId) {
+      try {
+        const draft = await createPartialDraft({
+          data: {
+            feeId: selectedPartialFee.id,
+            requestedAmount: Number(partialRequestedAmount),
+            reason: finalReason,
+            hardshipStatement: finalReason,
+            guardianName: guardianApprovalMode === "guardian_signature" ? guardianName.trim() : "",
+            guardianPhone:
+              guardianApprovalMode === "guardian_signature" ? guardianPhone.trim() : "",
+          },
+        });
+        appId = draft.application_id;
+        setPartialDraftId(appId);
+      } catch (error) {
+        setPartialSubmitMsg({
+          ok: false,
+          text: error instanceof Error ? error.message : "Could not start the application.",
+        });
+        return;
+      }
+    }
 
     submitPartial(
       {
-        feeId: selectedPartialFee.id,
-        institutionId: "inst_neo1", // Hardcoded or from store
-        userId: store.studentProfile.studentId, // We use studentId as auth userId in demo
-        studentName: store.studentProfile.name,
-        studentCollegeId: store.studentProfile.studentId,
-        feeTitle: selectedPartialFee.title,
-        originalAmount: selectedPartialFee.amount,
+        appId,
         requestedAmount: Number(partialRequestedAmount),
-        reason: partialReason.trim(),
-        hardshipStatement: partialReason.trim(),
-        guardianName,
-        guardianPhone,
-        guardianNidDocPath: docVerificationResult?.verificationId || "demo-doc-1",
-        guardianSignaturePath: docVerificationResult?.verificationId || "demo-doc-2",
-        studentSignaturePath: docVerificationResult?.verificationId || "demo-doc-3",
-        aiMatchScore: verScore,
+        reason: finalReason,
+        guardianName: guardianApprovalMode === "guardian_signature" ? guardianName.trim() : "",
+        guardianPhone: guardianApprovalMode === "guardian_signature" ? guardianPhone.trim() : "",
+        approvalMode: guardianApprovalMode,
+        settlementDays,
+        studentIdentityDocId: studentIdentityDocument.id,
+        ...(guardianApprovalMode === "guardian_signature" &&
+        docVerificationResult?.guardianIdDocId &&
+        docVerificationResult.applicationDocId
+          ? {
+              guardianRelation,
+              guardianIdDocId: docVerificationResult.guardianIdDocId,
+              applicationFormDocId: docVerificationResult.applicationDocId,
+            }
+          : {}),
       },
       {
-        onSuccess: () => {
-          const demoTag = VERIFICATION_DEMO_MODE ? " [Demo Mode]" : "";
-          const reviewTag =
-            verVerdict === "manual_review" ? " (Pending manual review of signature)" : "";
-          const msg = `✅ Submitted!${reviewTag} Biometric signature verified at ${verScore.toFixed(0)}%. Admin notified for clearance.${demoTag}`;
-
+        onSuccess: (result) => {
+          const msg = result.auto_approved
+            ? `Approved automatically after a ${docVerificationResult?.similarityScore?.toFixed(0)}% signature match and verified parent names and application. Pay the remaining balance by ${result.deadline}.`
+            : "Application sent to your institution Admin for review.";
           setPartialSubmitMsg({ ok: true, text: msg });
           setPartialReason("");
-          setAiScanResult(null);
+          setGuardianExceptionReason("");
           setDocVerificationResult(null);
-
-          setTimeout(() => {
+          setPartialDraftId("");
+          setShowDocumentVerifier(false);
+          window.setTimeout(() => {
             setSelectedPartialFee(null);
             setPartialSubmitMsg(null);
-          }, 4000);
+          }, 5000);
         },
-        onError: (err) => {
-          setPartialSubmitMsg({ ok: false, text: `Failed to submit: ${err.message}` });
+        onError: (error) => {
+          setPartialSubmitMsg({ ok: false, text: error.message });
         },
       },
     );
@@ -696,6 +765,30 @@ export function StudentPanel({
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayFees]);
+
+  const verificationScore = docVerificationResult?.similarityScore ?? 0;
+  const verificationIdentityChecksPassed =
+    docVerificationResult?.ok === true &&
+    docVerificationResult.guardianRelationMatched &&
+    docVerificationResult.guardianNameMatched &&
+    docVerificationResult.applicationFormValid;
+  const verificationAutoApprovalReady = verificationIdentityChecksPassed && verificationScore >= 90;
+  const verificationReviewReady = verificationIdentityChecksPassed && verificationScore >= 50;
+  const verificationStatusColor = verificationAutoApprovalReady
+    ? "#047857"
+    : verificationReviewReady
+      ? "#92400E"
+      : "#B91C1C";
+  const verificationStatusBorder = verificationAutoApprovalReady
+    ? "rgba(4,120,87,.3)"
+    : verificationReviewReady
+      ? "rgba(180,83,9,.3)"
+      : "rgba(185,28,28,.25)";
+  const verificationStatusBackground = verificationAutoApprovalReady
+    ? "rgba(4,120,87,.07)"
+    : verificationReviewReady
+      ? "rgba(245,158,11,.08)"
+      : "rgba(185,28,28,.06)";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
@@ -2632,6 +2725,26 @@ export function StudentPanel({
                             </strong>
                           </span>
                         </div>
+                        {app.status === "approved_head" && app.newDeadline && (
+                          <div
+                            style={{
+                              marginTop: 10,
+                              padding: "9px 11px",
+                              borderRadius: 8,
+                              background: "rgba(4,120,87,.07)",
+                              color: "#047857",
+                              fontSize: ".8rem",
+                              fontWeight: 700,
+                            }}
+                          >
+                            {app.approvalSource === "ai_guardian_signature"
+                              ? "Automatically approved after guardian verification."
+                              : app.approvalSource === "admin_exception"
+                                ? "Approved directly by your institution Admin."
+                                : "Approved by your institution."}{" "}
+                            Full payment due by {app.newDeadline} ({app.settlementDays ?? 14} days).
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -4239,6 +4352,11 @@ export function StudentPanel({
               onSubmit={handlePartialSubmit}
               style={{ display: "flex", flexDirection: "column", gap: "14px" }}
             >
+              <StudentIdentityDocumentCard
+                userId={store.currentSessionUser?.id ?? ""}
+                onDocumentChange={setStudentIdentityDocument}
+              />
+
               {/* Amount */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                 <div>
@@ -4302,67 +4420,161 @@ export function StudentPanel({
                 </div>
               </div>
 
-              {/* Guardian Info */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+              <fieldset
+                style={{ border: "1px solid rgba(196,154,108,.4)", borderRadius: 10, padding: 12 }}
+              >
+                <legend style={{ padding: "0 5px", fontSize: ".82rem", fontWeight: 800 }}>
+                  Guardian approval method
+                </legend>
+                <div style={{ display: "grid", gap: 9, fontSize: ".82rem" }}>
+                  <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                    <input
+                      type="radio"
+                      name="guardian-approval-mode"
+                      checked={guardianApprovalMode === "guardian_signature"}
+                      onChange={() => setGuardianApprovalMode("guardian_signature")}
+                    />
+                    <span>Verify mother’s or father’s name and signature with their NID.</span>
+                  </label>
+                  <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                    <input
+                      type="radio"
+                      name="guardian-approval-mode"
+                      checked={guardianApprovalMode === "admin_exception"}
+                      onChange={() => setGuardianApprovalMode("admin_exception")}
+                    />
+                    <span>
+                      Parent or guardian signature is unavailable; send a written request to Admin.
+                    </span>
+                  </label>
+                </div>
+              </fieldset>
+
+              {guardianApprovalMode === "guardian_signature" ? (
+                <>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                    <div>
+                      <label
+                        style={{
+                          fontSize: ".8rem",
+                          fontWeight: 700,
+                          display: "block",
+                          marginBottom: 5,
+                        }}
+                      >
+                        Parent to verify
+                      </label>
+                      <select
+                        value={guardianRelation}
+                        onChange={(event) => {
+                          setGuardianRelation(event.target.value as "mother" | "father");
+                          setDocVerificationResult(null);
+                        }}
+                        style={{
+                          width: "100%",
+                          padding: "9px 12px",
+                          background: "var(--theme-color-50)",
+                          border: "1px solid rgba(196,154,108,.4)",
+                          borderRadius: 10,
+                          color: "#241A14",
+                        }}
+                      >
+                        <option value="mother">Mother</option>
+                        <option value="father">Father</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label
+                        style={{
+                          fontSize: ".8rem",
+                          fontWeight: 700,
+                          display: "block",
+                          marginBottom: 5,
+                        }}
+                      >
+                        Guardian name
+                      </label>
+                      <input
+                        type="text"
+                        value={guardianName}
+                        onChange={(event) => {
+                          setGuardianName(event.target.value);
+                          setDocVerificationResult(null);
+                        }}
+                        maxLength={160}
+                        placeholder="Name as printed on NID"
+                        style={{
+                          width: "100%",
+                          padding: "9px 12px",
+                          background: "var(--theme-color-50)",
+                          border: "1px solid rgba(196,154,108,.4)",
+                          borderRadius: 10,
+                          color: "#241A14",
+                          boxSizing: "border-box",
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label
+                      style={{
+                        fontSize: ".8rem",
+                        fontWeight: 700,
+                        display: "block",
+                        marginBottom: 5,
+                      }}
+                    >
+                      Guardian phone
+                    </label>
+                    <input
+                      type="tel"
+                      value={guardianPhone}
+                      onChange={(event) => setGuardianPhone(event.target.value)}
+                      maxLength={40}
+                      placeholder="+880 1X-XXXXXXXX"
+                      style={{
+                        width: "100%",
+                        padding: "9px 12px",
+                        background: "var(--theme-color-50)",
+                        border: "1px solid rgba(196,154,108,.4)",
+                        borderRadius: 10,
+                        color: "#241A14",
+                        boxSizing: "border-box",
+                      }}
+                    />
+                  </div>
+                </>
+              ) : (
                 <div>
                   <label
                     style={{
-                      fontSize: "0.8rem",
+                      fontSize: ".8rem",
                       fontWeight: 700,
-                      color: "#241A14",
                       display: "block",
-                      marginBottom: "5px",
+                      marginBottom: 5,
                     }}
                   >
-                    Guardian Name
+                    Why is the signature unavailable? <span style={{ color: "#B91C1C" }}>*</span>
                   </label>
-                  <input
-                    type="text"
-                    value={guardianName}
-                    onChange={(e) => setGuardianName(e.target.value)}
-                    placeholder="Full name"
+                  <textarea
+                    rows={2}
+                    value={guardianExceptionReason}
+                    onChange={(event) => setGuardianExceptionReason(event.target.value)}
+                    maxLength={500}
+                    placeholder="For example, a parent has passed away or cannot provide a signature. Admin will review this request."
                     style={{
                       width: "100%",
                       padding: "9px 12px",
                       background: "var(--theme-color-50)",
-                      border: "1px solid rgba(196,154,108,0.4)",
-                      borderRadius: "10px",
+                      border: "1px solid rgba(196,154,108,.4)",
+                      borderRadius: 10,
                       color: "#241A14",
-                      outline: "none",
+                      resize: "vertical",
                       boxSizing: "border-box",
                     }}
                   />
                 </div>
-                <div>
-                  <label
-                    style={{
-                      fontSize: "0.8rem",
-                      fontWeight: 700,
-                      color: "#241A14",
-                      display: "block",
-                      marginBottom: "5px",
-                    }}
-                  >
-                    Guardian Phone
-                  </label>
-                  <input
-                    type="tel"
-                    value={guardianPhone}
-                    onChange={(e) => setGuardianPhone(e.target.value)}
-                    placeholder="+880 1X-XXXXXXXX"
-                    style={{
-                      width: "100%",
-                      padding: "9px 12px",
-                      background: "var(--theme-color-50)",
-                      border: "1px solid rgba(196,154,108,0.4)",
-                      borderRadius: "10px",
-                      color: "#241A14",
-                      outline: "none",
-                      boxSizing: "border-box",
-                    }}
-                  />
-                </div>
-              </div>
+              )}
 
               {/* Reason */}
               <div>
@@ -4381,6 +4593,7 @@ export function StudentPanel({
                   rows={2}
                   value={partialReason}
                   onChange={(e) => setPartialReason(e.target.value)}
+                  maxLength={1400}
                   placeholder="Describe your temporary financial situation clearly..."
                   style={{
                     width: "100%",
@@ -4397,96 +4610,112 @@ export function StudentPanel({
                 />
               </div>
 
-              {/* ── REAL AI DOCUMENT & SIGNATURE VERIFICATION ENGINE ──────────
-                    DocumentUploadVerifier handles:
-                    1. Upload signed application form photo → Supabase Storage
-                    2. Upload ID card photo (front & back) → Supabase Storage
-                    3. Send both to Gemini Vision (Vertex AI) for comparison
-                    4. Return similarity score + verdict + AI reasoning. Scores ≥90% trigger instant auto-approval! */}
-              {VERIFICATION_DEMO_MODE ? (
-                <div
+              <div>
+                <label
+                  style={{ fontSize: ".8rem", fontWeight: 700, display: "block", marginBottom: 5 }}
+                >
+                  Full payment deadline after approval
+                </label>
+                <select
+                  value={settlementDays}
+                  onChange={(event) => setSettlementDays(Number(event.target.value))}
                   style={{
-                    background: "rgba(4,120,87,0.06)",
-                    border: "1.5px solid rgba(4,120,87,0.3)",
-                    borderRadius: "12px",
-                    padding: "14px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "10px",
+                    width: "100%",
+                    padding: "9px 12px",
+                    background: "var(--theme-color-50)",
+                    border: "1px solid rgba(196,154,108,.4)",
+                    borderRadius: 10,
+                    color: "#241A14",
                   }}
                 >
-                  <ShieldCheck size={18} style={{ color: "#047857", flexShrink: 0 }} />
-                  <div>
-                    <p
-                      style={{ margin: 0, fontSize: "0.82rem", fontWeight: 800, color: "#047857" }}
-                    >
-                      ✅ Signature Verified — Demo Mode
-                    </p>
-                    <p style={{ margin: "2px 0 0", fontSize: "0.72rem", color: "#66564A" }}>
-                      VITE_VERIFICATION_DEMO_MODE=true · High-confidence biometric match detected
-                      (96%)
-                    </p>
-                  </div>
-                </div>
+                  {Array.from({ length: 17 }, (_, index) => index + 14).map((days) => (
+                    <option key={days} value={days}>
+                      {days} days
+                    </option>
+                  ))}
+                </select>
+                <span
+                  style={{ display: "block", marginTop: 4, fontSize: ".74rem", color: "#66564A" }}
+                >
+                  Choose between 14 days minimum and 30 days maximum.
+                </span>
+              </div>
+
+              {guardianApprovalMode === "guardian_signature" ? (
+                showDocumentVerifier && partialDraftId ? (
+                  <DocumentUploadVerifier
+                    key={`${guardianRelation}:${guardianName}`}
+                    partialAppId={partialDraftId}
+                    studentIdentityDocId={studentIdentityDocument?.id ?? ""}
+                    guardianRelation={guardianRelation}
+                    guardianName={guardianName}
+                    onVerified={setDocVerificationResult}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void startGuardianDocumentVerification()}
+                    disabled={isStartingVerification || !studentIdentityDocument}
+                    style={{
+                      width: "100%",
+                      padding: "12px",
+                      border: 0,
+                      borderRadius: 10,
+                      background: studentIdentityDocument ? "#241A14" : "#EADCCB",
+                      color: studentIdentityDocument ? "#fff" : "#8C7A6A",
+                      fontWeight: 800,
+                      cursor: isStartingVerification
+                        ? "wait"
+                        : studentIdentityDocument
+                          ? "pointer"
+                          : "not-allowed",
+                    }}
+                  >
+                    {isStartingVerification
+                      ? "Starting secure verification…"
+                      : "Upload Guardian NID & Signed Application"}
+                  </button>
+                )
               ) : (
-                <DocumentUploadVerifier
-                  studentId={store.studentProfile.studentId}
-                  partialAppId={tempAppId}
-                  onVerified={(result) => setDocVerificationResult(result)}
-                />
-              )}
-
-              {/* Warning: verification not yet completed */}
-              {!VERIFICATION_DEMO_MODE && !docVerificationResult && (
                 <div
                   style={{
-                    background: "rgba(211,84,0,0.06)",
-                    border: "1px solid rgba(211,84,0,0.2)",
-                    borderRadius: "10px",
-                    padding: "10px 14px",
-                    display: "flex",
-                    alignItems: "flex-start",
-                    gap: "8px",
-                    fontSize: "0.78rem",
+                    padding: "12px 14px",
+                    border: "1px solid rgba(217,119,6,.3)",
+                    borderRadius: 10,
+                    background: "rgba(245,158,11,.08)",
                     color: "#66564A",
+                    fontSize: ".8rem",
+                    lineHeight: 1.5,
                   }}
                 >
-                  <AlertTriangle
-                    size={15}
-                    style={{ color: "var(--theme-color-900)", flexShrink: 0, marginTop: "2px" }}
-                  />
-                  <span>
-                    <strong style={{ color: "var(--theme-color-900)" }}>Required:</strong> Upload
-                    both documents above (Signed Application Form & ID Card) and run the AI
-                    signature check before you can submit your application.
-                  </span>
+                  No signature upload is needed for this option. Your written request and profile
+                  identity document will be sent to your institution Admin for a direct decision.
                 </div>
               )}
 
-              {/* Info: manual review flagged */}
-              {!VERIFICATION_DEMO_MODE && docVerificationResult?.verdict === "manual_review" && (
+              {docVerificationResult?.ok && (
                 <div
+                  role="status"
                   style={{
-                    background: "rgba(245,158,11,0.08)",
-                    border: "1px solid rgba(245,158,11,0.3)",
-                    borderRadius: "10px",
                     padding: "10px 14px",
-                    display: "flex",
-                    alignItems: "flex-start",
-                    gap: "8px",
-                    fontSize: "0.78rem",
-                    color: "#92400E",
+                    border: `1px solid ${verificationStatusBorder}`,
+                    borderRadius: 10,
+                    background: verificationStatusBackground,
+                    color: verificationStatusColor,
+                    fontSize: ".8rem",
                   }}
                 >
-                  <AlertCircle
-                    size={15}
-                    style={{ color: "#D97706", flexShrink: 0, marginTop: "2px" }}
-                  />
-                  <span>
-                    <strong>Manual Review Flagged:</strong> Your signature match score is in the
-                    review range ({(docVerificationResult.similarityScore ?? 0).toFixed(0)}%). An
-                    admin will review your application before approving. You may still submit.
-                  </span>
+                  {verificationAutoApprovalReady
+                    ? `Parent and guardian name matched (${docVerificationResult.parentNameOnStudentId || guardianRelation}); the signed application passed; signature similarity ${verificationScore.toFixed(0)}%. Eligible for automatic approval.`
+                    : verificationReviewReady
+                      ? `Parent and guardian name matched (${docVerificationResult.parentNameOnStudentId || guardianRelation}); the signed application passed; signature similarity ${verificationScore.toFixed(0)}%. Admin review is required below 90%.`
+                      : !docVerificationResult.guardianRelationMatched
+                        ? "The guardian name did not match the selected parent on your identity document. Correct the documents or use the Admin review option."
+                        : !docVerificationResult.guardianNameMatched
+                          ? "The guardian name on the NID does not match the name entered above. Check the name and documents."
+                          : !docVerificationResult.applicationFormValid
+                            ? "The signed application could not be verified. Correct the student, fee, partial-payment, or signature details and try again."
+                            : "The signature match is too low for this route. Correct the documents or choose Admin review."}
                 </div>
               )}
 
@@ -4505,6 +4734,8 @@ export function StudentPanel({
                     setSelectedPartialFee(null);
                     setPartialSubmitMsg(null);
                     setDocVerificationResult(null);
+                    setPartialDraftId("");
+                    setShowDocumentVerifier(false);
                   }}
                   style={{
                     background: "var(--theme-color-50)",
@@ -4520,13 +4751,17 @@ export function StudentPanel({
                 </button>
                 {(() => {
                   const verPassed =
-                    VERIFICATION_DEMO_MODE ||
-                    (docVerificationResult?.ok === true &&
-                      docVerificationResult.verdict !== "rejected");
+                    !!studentIdentityDocument &&
+                    (guardianApprovalMode === "admin_exception" ||
+                      (docVerificationResult?.ok === true &&
+                        docVerificationResult.guardianRelationMatched === true &&
+                        docVerificationResult.guardianNameMatched === true &&
+                        docVerificationResult.applicationFormValid === true &&
+                        (docVerificationResult.similarityScore ?? 0) >= 50));
                   return (
                     <button
                       type="submit"
-                      disabled={!verPassed}
+                      disabled={!verPassed || isSubmittingPartial}
                       style={{
                         background: !verPassed
                           ? "rgba(196,154,108,0.3)"
@@ -4536,7 +4771,7 @@ export function StudentPanel({
                         borderRadius: "10px",
                         fontWeight: 700,
                         border: "none",
-                        cursor: !verPassed ? "not-allowed" : "pointer",
+                        cursor: !verPassed || isSubmittingPartial ? "not-allowed" : "pointer",
                         transition: "all 0.2s",
                         display: "flex",
                         alignItems: "center",
@@ -4544,9 +4779,15 @@ export function StudentPanel({
                         boxShadow: verPassed ? "0 4px 14px rgba(211, 84, 0, 0.25)" : "none",
                       }}
                     >
-                      {!verPassed
-                        ? "Upload & Verify Documents First"
-                        : "Submit Application for Review"}
+                      {isSubmittingPartial
+                        ? "Submitting…"
+                        : !verPassed
+                          ? "Complete Required Verification First"
+                          : guardianApprovalMode === "admin_exception"
+                            ? "Send Written Request to Admin"
+                            : (docVerificationResult?.similarityScore ?? 0) >= 90
+                              ? "Submit · Eligible for Auto Approval"
+                              : "Submit for Admin Review"}
                     </button>
                   );
                 })()}

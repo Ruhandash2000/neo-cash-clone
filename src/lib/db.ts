@@ -22,7 +22,6 @@ import { supabase } from "@/integrations/supabase/client";
 const db = supabase as any;
 
 import type {
-  FeeStatus,
   FeeCategory,
   PartialApplicationStatus,
   AiMatchStatus,
@@ -269,6 +268,64 @@ export const transactionQueries = {
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // PARTIAL PAYMENT APPLICATIONS
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+function mapPartialApplication(row: Record<string, unknown>) {
+  const score = Number(row["ai_match_score"] ?? row["signature_score"] ?? 0);
+  const rawAiStatus = row["ai_match_status"];
+  const aiMatchStatus =
+    rawAiStatus === "Signature Match" ||
+    rawAiStatus === "Mismatch" ||
+    rawAiStatus === "Needs Review"
+      ? rawAiStatus
+      : score >= 90
+        ? "Signature Match"
+        : score >= 50
+          ? "Needs Review"
+          : "Mismatch";
+  return {
+    id: String(row["id"] ?? ""),
+    studentName: String(row["student_name"] ?? ""),
+    studentId: String(row["student_college_id"] ?? ""),
+    feeId: String(row["fee_id"] ?? ""),
+    feeTitle: String(row["fee_title"] ?? ""),
+    originalAmount: Number(row["original_amount"] ?? 0),
+    requestedAmount: Number(row["requested_amount"] ?? 0),
+    approvedAmount: row["approved_amount"] == null ? undefined : Number(row["approved_amount"]),
+    remainingAmount: row["remaining_amount"] == null ? undefined : Number(row["remaining_amount"]),
+    newDeadline: row["new_deadline"] == null ? undefined : String(row["new_deadline"]),
+    reason: String(row["reason"] ?? ""),
+    statement: row["hardship_statement"] == null ? undefined : String(row["hardship_statement"]),
+    guardianName: String(row["guardian_name"] ?? ""),
+    guardianPhone: String(row["guardian_phone"] ?? ""),
+    guardianApprovalMode:
+      row["guardian_approval_mode"] === "admin_exception"
+        ? "admin_exception"
+        : "guardian_signature",
+    guardianRelation:
+      row["guardian_relation"] === "mother" || row["guardian_relation"] === "father"
+        ? row["guardian_relation"]
+        : undefined,
+    guardianRelationVerified: row["guardian_relation_verified"] === true,
+    applicationFormVerified: row["application_form_verified"] === true,
+    settlementDays: Number(row["settlement_days"] ?? 14),
+    approvalSource: row["approval_source"] == null ? undefined : String(row["approval_source"]),
+    guardianIdDocUrl: String(row["guardian_nid_doc_path"] ?? row["guardian_id_doc_id"] ?? ""),
+    guardianSignatureDocUrl:
+      row["guardian_signature_path"] == null ? undefined : String(row["guardian_signature_path"]),
+    studentSignatureDocUrl:
+      row["student_signature_path"] == null ? undefined : String(row["student_signature_path"]),
+    signatureDocUrl: String(row["application_form_doc_id"] ?? ""),
+    aiMatchScore: score,
+    aiMatchStatus,
+    status: String(row["status"] ?? "draft"),
+    submittedAt: String(row["submitted_at"] ?? row["created_at"] ?? ""),
+    adminNotes: row["admin_notes"] == null ? undefined : String(row["admin_notes"]),
+    headNotes: row["head_notes"] == null ? undefined : String(row["head_notes"]),
+    rejectionReason: row["rejection_reason"] == null ? undefined : String(row["rejection_reason"]),
+    changeRequestNotes:
+      row["change_request_notes"] == null ? undefined : String(row["change_request_notes"]),
+  };
+}
+
 export const partialApplicationQueries = {
   /** Current student's own applications */
   mine: () => ({
@@ -279,7 +336,7 @@ export const partialApplicationQueries = {
         .select("*")
         .order("created_at", { ascending: false });
       if (error) throw error;
-      return data ?? [];
+      return (data ?? []).map((row: Record<string, unknown>) => mapPartialApplication(row));
     },
   }),
 
@@ -294,7 +351,7 @@ export const partialApplicationQueries = {
         .in("status", ["pending_admin", "submitted"] as PartialApplicationStatus[])
         .order("submitted_at", { ascending: true });
       if (error) throw error;
-      return data ?? [];
+      return (data ?? []).map((row: Record<string, unknown>) => mapPartialApplication(row));
     },
     enabled: !!institutionId,
   }),
@@ -310,70 +367,13 @@ export const partialApplicationQueries = {
         .eq("status", "forwarded_head")
         .order("submitted_at", { ascending: true });
       if (error) throw error;
-      return data ?? [];
+      return (data ?? []).map((row: Record<string, unknown>) => mapPartialApplication(row));
     },
     enabled: !!institutionId,
   }),
 };
 
 export const partialApplicationMutations = {
-  /** Submit a new partial payment application with uploaded docs */
-  submit: async (params: {
-    feeId: string;
-    institutionId: string;
-    studentName: string;
-    studentCollegeId: string;
-    feeTitle: string;
-    originalAmount: number;
-    requestedAmount: number;
-    reason: string;
-    hardshipStatement: string;
-    guardianName: string;
-    guardianPhone: string;
-    guardianNidDocPath: string;
-    guardianSignaturePath: string;
-    studentSignaturePath: string;
-    aiMatchScore?: number;
-    userId: string;
-  }) => {
-    // Documents are already uploaded via verification flow, use passed paths/IDs
-
-    // 2. Insert application record
-    const { data, error } = await db
-      .from("partial_payment_applications")
-      .insert({
-        fee_id: params.feeId,
-        institution_id: params.institutionId,
-        user_id: params.userId,
-        student_name: params.studentName,
-        student_college_id: params.studentCollegeId,
-        fee_title: params.feeTitle,
-        original_amount: params.originalAmount,
-        requested_amount: params.requestedAmount,
-        reason: params.reason,
-        hardship_statement: params.hardshipStatement,
-        guardian_name: params.guardianName,
-        guardian_phone: params.guardianPhone,
-        guardian_nid_doc_path: params.guardianNidDocPath,
-        guardian_signature_path: params.guardianSignaturePath,
-        student_signature_path: params.studentSignaturePath,
-        ai_match_score: params.aiMatchScore,
-        status: "pending_admin" as PartialApplicationStatus,
-        submitted_at: new Date().toISOString(),
-      })
-      .select()
-      .single();
-    if (error) throw error;
-
-    // 3. Update fee status to pending
-    await db
-      .from("fees")
-      .update({ status: "pending_partial" as FeeStatus })
-      .eq("id", params.feeId);
-
-    return data;
-  },
-
   /** Admin: review application */
   adminReview: async (
     params: {

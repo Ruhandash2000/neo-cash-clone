@@ -8,7 +8,7 @@
  * - Strict Governance: READ-ONLY access to student directory, audit logs, and fee structures. Operational editing disabled.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNeoStore, PartialApplication, StudentRecord, AuditLog } from "@/lib/neo-cash-store";
 import { StatusBadge } from "@/components/design-system/status-badge";
 import { formatTaka } from "@/components/design-system/tokens";
@@ -41,6 +41,20 @@ import { NotionSyncModal } from "@/components/integrations/notion-sync-modal";
 import { useHeadReviewPartial, useHeadApplicationQueue } from "@/hooks/use-neo-data";
 import { AcademicOperationsPanel } from "@/components/dashboard/academic-operations-panel";
 import { showsHeadAcademicOverview } from "@/lib/dashboard-navigation";
+import {
+  getPartialApplicationDocumentLinks,
+  type PartialApplicationDocumentLink,
+  type PartialApplicationReviewData,
+} from "@/lib/partial-payment.functions";
+
+function localDateAfterDays(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 export function HeadPanel({
   activeTab,
@@ -54,9 +68,14 @@ export function HeadPanel({
 
   // Selected application for Executive Sign-Off Modal
   const [execApp, setExecApp] = useState<PartialApplication | null>(null);
+  const [execDocuments, setExecDocuments] = useState<PartialApplicationDocumentLink[]>([]);
+  const [execVerification, setExecVerification] =
+    useState<PartialApplicationReviewData["verification"]>(null);
+  const [execDocumentsLoading, setExecDocumentsLoading] = useState(false);
+  const [execDocumentsError, setExecDocumentsError] = useState("");
   const [showNotionSyncModal, setShowNotionSyncModal] = useState(false);
   const [approvedAmountInput, setApprovedAmountInput] = useState<number>(10000);
-  const [newDeadlineInput, setNewDeadlineInput] = useState<string>("2026-11-15");
+  const [newDeadlineInput, setNewDeadlineInput] = useState<string>(() => localDateAfterDays(14));
   const [headNotesInput, setHeadNotesInput] = useState<string>("");
   const [declineReason, setDeclineReason] = useState("");
   const { mutate: headReviewPartial } = useHeadReviewPartial();
@@ -64,6 +83,36 @@ export function HeadPanel({
     store.currentSessionUser?.institutionId || "",
   );
   const partialApplications = dbApplications as unknown as PartialApplication[]; // map for ui components
+  const execAppId = execApp?.id;
+
+  useEffect(() => {
+    if (!execAppId) {
+      setExecDocuments([]);
+      setExecVerification(null);
+      setExecDocumentsError("");
+      return;
+    }
+    let active = true;
+    setExecDocumentsLoading(true);
+    setExecDocuments([]);
+    setExecVerification(null);
+    setExecDocumentsError("");
+    void getPartialApplicationDocumentLinks({ data: { appId: execAppId } })
+      .then((review) => {
+        if (!active) return;
+        setExecDocuments(review.documents);
+        setExecVerification(review.verification);
+      })
+      .catch(() => {
+        if (active) setExecDocumentsError("Private documents are unavailable for this review.");
+      })
+      .finally(() => {
+        if (active) setExecDocumentsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [execAppId]);
 
   // Approval Center Filter Tab
   const [approvalSubTab, setApprovalSubTab] = useState<
@@ -104,7 +153,7 @@ export function HeadPanel({
       },
     );
     alert(
-      `Executive Approval granted for Application ${appId}! Approved Installment 1: ${formatTaka(finalAmount)}. New deadline for Installment 2: ${newDeadlineInput}.`,
+      `Executive Approval granted for Application ${appId}! First installment: ${formatTaka(finalAmount)}. Remaining balance is due by ${newDeadlineInput}.`,
     );
   };
 
@@ -143,8 +192,6 @@ export function HeadPanel({
     setDeclineReason("");
     alert(`Application ${appId} declined.`);
   };
-
-  const [isHeadOverridden, setIsHeadOverridden] = useState(false);
 
   const handleExecutiveReturnToAdmin = (appId: string) => {
     if (!declineReason.trim())
@@ -512,9 +559,8 @@ export function HeadPanel({
                 AWAITING SIGN-OFF
               </strong>
               <p style={{ margin: 0, fontSize: "0.86rem", color: "#241A14", lineHeight: 1.4 }}>
-                Administrative staff have verified student profiles, guardian NIDs, and AI signature
-                match scores (96.4% average similarity). Final executive sign-off is required to
-                approve split installment schedules or grant tuition hardship waivers.
+                Review each application's recorded parent-name match and guardian-signature score,
+                then set the approved installment and a full-payment deadline 14 to 30 days away.
               </p>
             </div>
           </div>
@@ -3428,51 +3474,22 @@ export function HeadPanel({
                   >
                     7. Uploaded Documents
                   </span>
-                  <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "4px",
-                      fontSize: "0.78rem",
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "4px",
-                        color: "#047857",
-                        fontWeight: 600,
-                      }}
-                    >
-                      <FileText size={13} /> Guardian NID:{" "}
-                      {execApp.guardianIdDocUrl || "NID-Verified.pdf"}
-                    </div>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "4px",
-                        color: "#047857",
-                        fontWeight: 600,
-                      }}
-                    >
-                      <FileText size={13} /> Guardian Sig:{" "}
-                      {execApp.guardianSignatureDocUrl || "Sig-Guardian.png"}
-                    </div>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "4px",
-                        color: "#047857",
-                        fontWeight: 600,
-                      }}
-                    >
-                      <FileText size={13} /> Student Sig:{" "}
-                      {execApp.studentSignatureDocUrl || "Sig-Student.png"}
-                    </div>
-                  </div>
+                  {execDocumentsLoading && <p style={{ margin: 0 }}>Loading private documents…</p>}
+                  {execDocumentsError && <p style={{ margin: 0 }}>{execDocumentsError}</p>}
+                  {!execDocumentsLoading && !execDocumentsError && execDocuments.length === 0 && (
+                    <p style={{ margin: 0 }}>No review documents are attached.</p>
+                  )}
+                  {execDocuments.length > 0 && (
+                    <ul style={{ margin: 0, paddingLeft: 18, fontSize: ".78rem" }}>
+                      {execDocuments.map((document) => (
+                        <li key={document.id}>
+                          <a href={document.url} target="_blank" rel="noreferrer">
+                            {document.type.replaceAll("_", " ")}: {document.fileName}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
 
                 {/* 8. FORENSIC AI VERIFICATION & VECTORS */}
@@ -3500,24 +3517,8 @@ export function HeadPanel({
                         textTransform: "uppercase",
                       }}
                     >
-                      8. Forensic Signature Analysis
+                      8. Guardian Name & Signature Check
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setIsHeadOverridden(!isHeadOverridden)}
-                      style={{
-                        fontSize: "0.68rem",
-                        fontWeight: 700,
-                        background: isHeadOverridden ? "#047857" : "rgba(211,84,0,0.12)",
-                        color: isHeadOverridden ? "#FFF" : "var(--theme-color-900)",
-                        border: "none",
-                        padding: "2px 6px",
-                        borderRadius: "4px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      {isHeadOverridden ? "Manual Override ACTIVE" : "Executive Override"}
-                    </button>
                   </div>
                   <div
                     style={{
@@ -3529,7 +3530,9 @@ export function HeadPanel({
                   >
                     <Sparkles size={16} color="#047857" />
                     <strong style={{ fontSize: "1.05rem", color: "#047857" }}>
-                      {isHeadOverridden ? "100% (Overridden)" : `${execApp.aiMatchScore}% Match`}
+                      {execVerification?.similarityScore != null
+                        ? `${execVerification.similarityScore.toFixed(0)}% signature match`
+                        : "No signature score"}
                     </strong>
                   </div>
                   <div
@@ -3540,22 +3543,30 @@ export function HeadPanel({
                       lineHeight: 1.3,
                     }}
                   >
-                    Curvature Vector: <strong>97.2%</strong> · Stroke Dynamics:{" "}
-                    <strong>95.8%</strong>
+                    Selected parent:{" "}
+                    <strong>{execVerification?.guardianRelation ?? "not selected"}</strong>
+                    {" · "}
+                    Name on student document:{" "}
+                    <strong>{execVerification?.studentParentName || "not extracted"}</strong>
+                    {" · "}
+                    Name on guardian NID:{" "}
+                    <strong>{execVerification?.guardianIdName || "not extracted"}</strong>
+                    {" · "}
+                    {execVerification?.guardianRelationMatched &&
+                    execVerification.guardianNameMatched
+                      ? "parent and guardian names matched"
+                      : "parent-name match not confirmed"}
+                    {" · "}
+                    Application:{" "}
+                    {execVerification?.applicationFormValid
+                      ? "readable and student-matched"
+                      : "not verified"}
                   </div>
-                  <span
-                    style={{
-                      fontSize: "0.72rem",
-                      color: "#047857",
-                      background: "rgba(4, 120, 87, 0.12)",
-                      padding: "2px 6px",
-                      borderRadius: "4px",
-                      fontWeight: 700,
-                      display: "inline-block",
-                    }}
-                  >
-                    Gemini Vision 1.5: High Geometric Congruence
-                  </span>
+                  {execVerification?.reasoning && (
+                    <p style={{ margin: 0, fontSize: ".74rem", color: "#66564A" }}>
+                      AI note: {execVerification.reasoning}
+                    </p>
+                  )}
                 </div>
 
                 {/* 9. PAYMENT HISTORY */}
@@ -3580,7 +3591,7 @@ export function HeadPanel({
                     9. Payment Track Record
                   </span>
                   <strong style={{ fontSize: "0.9rem", color: "#047857", display: "block" }}>
-                    100% On-Time Record
+                    Payment history not reviewed here
                   </strong>
                   <span
                     style={{
@@ -3590,7 +3601,7 @@ export function HeadPanel({
                       marginTop: "2px",
                     }}
                   >
-                    3 Past Fees Cleared • 0 Overdue Defaults
+                    This review focuses on guardian identity and the requested installment.
                   </span>
                 </div>
               </div>
@@ -3615,15 +3626,12 @@ export function HeadPanel({
                     marginBottom: "4px",
                   }}
                 >
-                  10. Operational Admin Review & Recommendation
+                  10. Admin Review Notes
                 </span>
                 <p style={{ margin: 0, fontSize: "0.85rem", color: "#241A14", lineHeight: 1.4 }}>
-                  Admin (Refat Rahman):{" "}
+                  Admin review note:{" "}
                   <strong style={{ color: "#66564A" }}>
-                    "
-                    {execApp.adminNotes ||
-                      "Verified student profile, NID document & AI signature match score against institutional records. Recommended for executive split installment authorization."}
-                    "
+                    {execApp.adminNotes || "No Admin review note has been provided."}
                   </strong>
                 </p>
               </div>
@@ -3694,11 +3702,13 @@ export function HeadPanel({
                       marginBottom: "4px",
                     }}
                   >
-                    New Deadline for Installment 2
+                    Full Payment Due By (14–30 days)
                   </label>
                   <input
                     type="date"
                     value={newDeadlineInput}
+                    min={localDateAfterDays(14)}
+                    max={localDateAfterDays(30)}
                     onChange={(e) => setNewDeadlineInput(e.target.value)}
                     style={{
                       width: "100%",
@@ -3710,6 +3720,9 @@ export function HeadPanel({
                       fontWeight: 600,
                     }}
                   />
+                  <span style={{ fontSize: ".72rem", color: "#66564A" }}>
+                    Select a date at least 14 days and no more than 30 days from today.
+                  </span>
                 </div>
               </div>
 

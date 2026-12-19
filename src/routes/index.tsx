@@ -6,13 +6,14 @@
  * English/Bangla language switching, and the login modal trigger.
  */
 
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import Lenis from "lenis";
 import "lenis/dist/lenis.css";
 import { useEffect, useRef, useState } from "react";
 
 import { HomeSections } from "@/components/home-sections";
 import { LoginModal } from "@/components/auth/login-modal";
+import { supabase } from "@/integrations/supabase/client";
 import purpleIllustration from "../assets/purple-finance-illustration.png";
 import greenIllustration from "../assets/green-finance-illustration.png";
 import purpleLogo from "../assets/neo-purple-logo.png";
@@ -79,6 +80,7 @@ const content = {
     how: "How To Use",
     home: "Home",
     login: "Login",
+    dashboard: "Dashboard",
   },
   bn: {
     intro: "নিও ক্যাশ এআই",
@@ -99,6 +101,7 @@ const content = {
     how: "ব্যবহারবিধি",
     home: "হোম",
     login: "লগইন",
+    dashboard: "ড্যাশবোর্ড",
   },
 };
 
@@ -123,9 +126,11 @@ function NeoCashless() {
   const viewportRef = useRef<HTMLDivElement>(null);
   const sectionsRef = useRef<Array<HTMLElement | null>>([]);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const navigate = useNavigate();
   const lenisRef = useRef<Lenis | null>(null);
   const [active, setActive] = useState(0);
   const [language, setLanguage] = useState<Language>("en");
+  const [hasActiveSession, setHasActiveSession] = useState(false);
 
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -160,6 +165,30 @@ function NeoCashless() {
     search.signup ? "signup" : search.view || "login",
   );
   const copy = content[language];
+
+  useEffect(() => {
+    let mounted = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (mounted) setHasActiveSession(Boolean(data.session));
+    });
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (mounted) setHasActiveSession(Boolean(session));
+    });
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  const handleAuthAction = () => {
+    if (hasActiveSession) {
+      void navigate({ to: "/dashboard" });
+      return;
+    }
+    setLoginOpen(true);
+  };
 
   useEffect(() => {
     if (loginOpen) {
@@ -345,7 +374,9 @@ function NeoCashless() {
                 বাংলা
               </button>
             </div>
-            <button onClick={() => setLoginOpen(true)}>{copy.login}</button>
+            <button onClick={handleAuthAction}>
+              {hasActiveSession ? copy.dashboard : copy.login}
+            </button>
           </nav>
         </header>
 
@@ -400,7 +431,7 @@ function NeoCashless() {
       <HomeSections
         theme={active === 0 ? "purple" : "green"}
         language={language}
-        onGetStarted={() => setLoginOpen(true)}
+        onGetStarted={handleAuthAction}
         onScrollToSection={scrollToSection}
       />
       <LoginModal open={loginOpen} onClose={() => setLoginOpen(false)} initialView={authView} />

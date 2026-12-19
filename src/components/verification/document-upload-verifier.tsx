@@ -27,9 +27,11 @@ import { uploadDocument, verifySignatures } from "@/lib/signature-verification.f
 import type { SignatureVerificationResult } from "@/lib/signature-verification.functions";
 
 interface Props {
-  studentId: string;
   partialAppId: string;
-  onVerified: (result: SignatureVerificationResult) => void;
+  studentIdentityDocId: string;
+  guardianRelation: "mother" | "father";
+  guardianName: string;
+  onVerified: (result: SignatureVerificationResult | null) => void;
 }
 
 interface DocState {
@@ -75,7 +77,7 @@ function scoreColor(score: number): string {
 }
 
 function scoreLabel(score: number): string {
-  if (score >= 90) return "High Confidence Match — Eligible for Review";
+  if (score >= 90) return "90%+ signature similarity — name and application checks still required";
   if (score >= 70) return "High Confidence Match — Standard Review";
   if (score >= 50) return "Requires Manual Review";
   return "Low Confidence — Likely Mismatch";
@@ -83,7 +85,13 @@ function scoreLabel(score: number): string {
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
-export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: Props) {
+export function DocumentUploadVerifier({
+  partialAppId,
+  studentIdentityDocId,
+  guardianRelation,
+  guardianName,
+  onVerified,
+}: Props) {
   const [idCard, setIdCard] = useState<DocState>({ ...EMPTY_DOC });
   const [appForm, setAppForm] = useState<DocState>({ ...EMPTY_DOC });
   const [verifying, setVerifying] = useState(false);
@@ -92,16 +100,18 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
   // ── Upload handler ──────────────────────────────────────────────────────────
   const handleFileSelect = async (
     e: React.ChangeEvent<HTMLInputElement>,
-    docType: "id_card" | "application_form",
+    docType: "guardian_id_card" | "application_form",
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const setter = docType === "id_card" ? setIdCard : setAppForm;
+    const setter = docType === "guardian_id_card" ? setIdCard : setAppForm;
+    setResult(null);
+    onVerified(null);
 
     // Validate
-    if (!file.type.startsWith("image/")) {
-      setter((prev) => ({ ...prev, error: "Please upload an image file (JPG, PNG, WEBP)" }));
+    if (!(["image/jpeg", "image/png"] as string[]).includes(file.type)) {
+      setter((prev) => ({ ...prev, error: "Please upload a JPG or PNG image." }));
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -130,7 +140,6 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
         fileName: file.name,
         fileSizeBytes: file.size,
         docType,
-        studentId,
         partialAppId,
       },
     });
@@ -153,14 +162,12 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
 
     const res = await verifySignatures({
       data: {
-        idCardBase64: idCard.base64,
-        idCardMimeType: idCard.file!.type,
-        applicationBase64: appForm.base64,
-        applicationMimeType: appForm.file!.type,
-        partialAppId,
-        idCardDocId: idCard.docId,
+        studentIdentityDocId,
+        guardianIdDocId: idCard.docId,
         applicationDocId: appForm.docId,
-        studentId,
+        partialAppId,
+        guardianRelation,
+        guardianName,
       },
     });
 
@@ -178,7 +185,7 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
   }: {
     label: string;
     hint: string;
-    docType: "id_card" | "application_form";
+    docType: "guardian_id_card" | "application_form";
     state: DocState;
   }) => (
     <label
@@ -200,7 +207,7 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
     >
       <input
         type="file"
-        accept="image/*"
+        accept="image/jpeg,image/png"
         style={{ display: "none" }}
         onChange={(e) => void handleFileSelect(e, docType)}
       />
@@ -367,8 +374,8 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
           </p>
         </div>
 
-        {/* Eligible for Review Callout */}
-        {score >= 90 && (
+        {/* Automatic approval requires the signed form and both name checks to pass too. */}
+        {result.verdict === "verified" && result.applicationFormValid && (
           <div
             style={{
               background: "rgba(16, 185, 129, 0.12)",
@@ -383,8 +390,8 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
           >
             <Sparkles size={16} style={{ color: "#10B981", flexShrink: 0 }} />
             <span style={{ fontSize: "0.82rem", fontWeight: 700, color: "#047857" }}>
-              🎉 90%+ Match Achieved! Your partial payment is{" "}
-              <strong>highly recommended for approval</strong>.
+              90%+ match achieved. Automatic approval also requires the parent names and signed
+              application to pass verification.
             </span>
           </div>
         )}
@@ -410,15 +417,26 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
             <AlertCircle size={14} style={{ color }} />
           )}
           <span style={{ fontSize: "0.78rem", fontWeight: 800, color, textTransform: "uppercase" }}>
-            {score >= 90
-              ? "Eligible for Review"
-              : result.verdict === "verified"
-                ? "Verified"
-                : result.verdict === "rejected"
-                  ? "Rejected"
-                  : "Manual Review Required"}
+            {result.verdict === "verified"
+              ? "Automatic approval ready"
+              : result.verdict === "rejected"
+                ? "Rejected"
+                : "Manual Review Required"}
           </span>
         </div>
+
+        <p
+          style={{
+            margin: "0 0 12px",
+            fontSize: ".78rem",
+            color: result.applicationFormValid ? "#047857" : "#B91C1C",
+          }}
+        >
+          Application form check:{" "}
+          {result.applicationFormValid
+            ? `valid; student name ${result.studentNameOnApplication || "matched"}`
+            : "could not confirm a readable request, student name, and guardian signature"}
+        </p>
 
         {/* AI reasoning */}
         {result.reasoning && (
@@ -486,8 +504,9 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
               </span>
             </div>
             <p style={{ margin: "2px 0 0", fontSize: "0.74rem", color: "#C49A6C" }}>
-              Upload your Signed Application Form and ID Card below. Signatures scoring ≥90% match
-              are automatically approved.
+              Upload the guardian’s NID and signed application. We also check the parent name on
+              your profile identity document. A 90%+ signature match is automatically approved only
+              when the name and application checks pass too.
             </p>
           </div>
         </div>
@@ -502,9 +521,9 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
           state={appForm}
         />
         <UploadBox
-          label="National ID / Student ID Card"
-          hint="Photo of your ID card (front & back)"
-          docType="id_card"
+          label="Guardian National ID"
+          hint="Use the NID of the selected mother or father"
+          docType="guardian_id_card"
           state={idCard}
         />
       </div>
@@ -561,6 +580,7 @@ export function DocumentUploadVerifier({ studentId, partialAppId, onVerified }: 
           type="button"
           onClick={() => {
             setResult(null);
+            onVerified(null);
             setIdCard({ ...EMPTY_DOC });
             setAppForm({ ...EMPTY_DOC });
           }}

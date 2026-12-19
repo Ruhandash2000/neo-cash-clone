@@ -4,25 +4,57 @@ import {
   verifySignaturesHandler,
 } from "@/lib/signature-verification.functions";
 
+const APP_ID = "11111111-1111-4111-8111-111111111111";
+const STUDENT_DOC_ID = "22222222-2222-4222-8222-222222222222";
+const GUARDIAN_DOC_ID = "33333333-3333-4333-8333-333333333333";
+const FORM_DOC_ID = "44444444-4444-4444-8444-444444444444";
+const VALID_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
 describe("Unit Tests (Mocked DB) - Document Verification Handlers", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const createMockDb = (setup: any) => ({
     from: (table: string) => {
+      if (table === "profiles") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue(
+                setup.profileResponse ?? {
+                  data: {
+                    role: "student",
+                    institution_id: "dhaka-city-college",
+                    full_name: "Ruhan Dash",
+                  },
+                  error: null,
+                },
+              ),
+            }),
+          }),
+        };
+      }
       if (table === "partial_payment_applications") {
         return {
           select: vi.fn().mockReturnValue({
             eq: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
-                single: vi
-                  .fn()
-                  .mockResolvedValue(
-                    setup.appDataResponse || { data: { id: "app_1" }, error: null },
-                  ),
+                maybeSingle: vi.fn().mockResolvedValue(
+                  setup.appDataResponse ?? {
+                    data: {
+                      id: APP_ID,
+                      status: "draft",
+                      reason: "Family financial hardship",
+                      requested_amount: 2500,
+                      fee_title: "Tuition Fee",
+                    },
+                    error: null,
+                  },
+                ),
               }),
             }),
           }),
           update: vi.fn().mockReturnValue({
-            eq: vi.fn().mockResolvedValue(setup.appUpdateResponse || { error: null }),
+            eq: vi.fn().mockResolvedValue(setup.appUpdateResponse ?? { error: null }),
           }),
         };
       }
@@ -31,11 +63,35 @@ describe("Unit Tests (Mocked DB) - Document Verification Handlers", () => {
           select: vi.fn().mockReturnValue({
             eq: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
+                is: vi.fn().mockReturnValue({
+                  maybeSingle: vi.fn().mockResolvedValue(
+                    setup.identityDocResponse ?? {
+                      data: {
+                        id: STUDENT_DOC_ID,
+                        doc_type: "student_identity",
+                        identity_doc_kind: "nid",
+                        storage_path: "student_1/dhaka-city-college/student_identity/id.png",
+                        mime_type: "image/png",
+                      },
+                      error: null,
+                    },
+                  ),
+                }),
                 in: vi.fn().mockResolvedValue(
-                  setup.docsResponse || {
+                  setup.docsResponse ?? {
                     data: [
-                      { id: "doc1", doc_type: "id_card" },
-                      { id: "doc2", doc_type: "application_form" },
+                      {
+                        id: GUARDIAN_DOC_ID,
+                        doc_type: "guardian_id_card",
+                        storage_path: "student_1/dhaka-city-college/guardian_id_card/g.png",
+                        mime_type: "image/png",
+                      },
+                      {
+                        id: FORM_DOC_ID,
+                        doc_type: "application_form",
+                        storage_path: "student_1/dhaka-city-college/application_form/f.png",
+                        mime_type: "image/png",
+                      },
                     ],
                     error: null,
                   },
@@ -48,7 +104,7 @@ describe("Unit Tests (Mocked DB) - Document Verification Handlers", () => {
               single: vi
                 .fn()
                 .mockResolvedValue(
-                  setup.docsInsertResponse || { data: { id: "new_doc" }, error: null },
+                  setup.docsInsertResponse ?? { data: { id: "new_doc" }, error: null },
                 ),
             }),
           }),
@@ -59,24 +115,20 @@ describe("Unit Tests (Mocked DB) - Document Verification Handlers", () => {
     storage: {
       from: vi.fn().mockReturnValue({
         upload:
-          setup.storageUploadMock ||
-          vi.fn().mockResolvedValue(setup.storageUploadResponse || { error: null }),
-        remove: setup.storageRemoveMock || vi.fn().mockResolvedValue({ error: null }),
+          setup.storageUploadMock ??
+          vi.fn().mockResolvedValue(setup.storageUploadResponse ?? { error: null }),
+        remove: setup.storageRemoveMock ?? vi.fn().mockResolvedValue({ error: null }),
       }),
     },
   });
 
   const getValidVerifyData = () => ({
-    idCardBase64:
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
-    idCardMimeType: "image/png",
-    applicationBase64:
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
-    applicationMimeType: "image/png",
-    partialAppId: "app_1",
-    idCardDocId: "doc1",
-    applicationDocId: "doc2",
-    studentId: "student_1",
+    partialAppId: APP_ID,
+    studentIdentityDocId: STUDENT_DOC_ID,
+    guardianIdDocId: GUARDIAN_DOC_ID,
+    applicationDocId: FORM_DOC_ID,
+    guardianRelation: "father" as const,
+    guardianName: "Kamal Dash",
   });
 
   describe("verifySignaturesHandler", () => {
@@ -87,18 +139,21 @@ describe("Unit Tests (Mocked DB) - Document Verification Handlers", () => {
       });
       const result = await verifySignaturesHandler(db, "student_1", getValidVerifyData(), mockAI);
       expect(result.ok).toBe(false);
-      expect(result.error).toContain("Unauthorized");
-      expect(mockAI.generateContent).not.toHaveBeenCalled(); // Confirm Vertex AI is never called
+      expect(result.error).toContain("access denied");
+      expect(mockAI.generateContent).not.toHaveBeenCalled();
     });
 
     it("should reject missing document IDs", async () => {
       const mockAI = { generateContent: vi.fn() };
       const db = createMockDb({
-        docsResponse: { data: [{ id: "doc1", doc_type: "id_card" }], error: null }, // Only 1 doc returned
+        docsResponse: {
+          data: [{ id: GUARDIAN_DOC_ID, doc_type: "guardian_id_card" }],
+          error: null,
+        },
       });
       const result = await verifySignaturesHandler(db, "student_1", getValidVerifyData(), mockAI);
       expect(result.ok).toBe(false);
-      expect(result.error).toContain("Documents not found or do not belong to this application");
+      expect(result.error).toContain("Required identity and application documents were not found");
       expect(mockAI.generateContent).not.toHaveBeenCalled();
     });
 
@@ -107,27 +162,26 @@ describe("Unit Tests (Mocked DB) - Document Verification Handlers", () => {
       const db = createMockDb({
         docsResponse: {
           data: [
-            { id: "doc1", doc_type: "id_card" },
-            { id: "doc2", doc_type: "other_type" },
+            { id: GUARDIAN_DOC_ID, doc_type: "guardian_id_card" },
+            { id: FORM_DOC_ID, doc_type: "other_type" },
           ],
           error: null,
         },
       });
       const result = await verifySignaturesHandler(db, "student_1", getValidVerifyData(), mockAI);
       expect(result.ok).toBe(false);
-      expect(result.error).toContain("Missing required document types");
+      expect(result.error).toContain("Upload the guardian ID and signed application form");
       expect(mockAI.generateContent).not.toHaveBeenCalled();
     });
 
-    it("should reject malformed payloads", async () => {
+    it("should reject malformed verification payloads", async () => {
       const mockAI = { generateContent: vi.fn() };
       const db = createMockDb({});
-      const data = getValidVerifyData();
-      data.idCardBase64 = "invalid_base64!";
+      const data = { ...getValidVerifyData(), partialAppId: "not-a-uuid" };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const result = await verifySignaturesHandler(db, "student_1", data as any, mockAI);
       expect(result.ok).toBe(false);
-      expect(result.error).toContain("Invalid base64 encoding");
+      expect(result.error).toContain("Application or document details are invalid");
       expect(mockAI.generateContent).not.toHaveBeenCalled();
     });
   });
@@ -138,16 +192,14 @@ describe("Unit Tests (Mocked DB) - Document Verification Handlers", () => {
         appDataResponse: { data: null, error: new Error("Not found") },
       });
       const result = await uploadDocumentHandler(db, "student_1", {
-        base64Data: "valid",
+        base64Data: VALID_PNG_BASE64,
         mimeType: "image/png",
-        docType: "id_card",
+        docType: "guardian_id_card",
         fileName: "a.png",
-        studentId: "student_1",
-        fileSizeBytes: 100,
-        partialAppId: "app_1",
+        partialAppId: APP_ID,
       });
       expect(result.ok).toBe(false);
-      expect(result.error).toContain("Unauthorized");
+      expect(result.error).toContain("access denied");
     });
 
     it("should cleanup storage exactly if DB insert fails", async () => {
@@ -160,22 +212,18 @@ describe("Unit Tests (Mocked DB) - Document Verification Handlers", () => {
       });
 
       const result = await uploadDocumentHandler(db, "student_1", {
-        base64Data:
-          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+        base64Data: VALID_PNG_BASE64,
         mimeType: "image/png",
-        docType: "id_card",
+        docType: "guardian_id_card",
         fileName: "a.png",
-        studentId: "student_1",
-        fileSizeBytes: 100,
-        partialAppId: "app_1",
+        partialAppId: APP_ID,
       });
 
       expect(result.ok).toBe(false);
-      expect(result.error).toBe("DB Error");
+      expect(result.error).toContain("Could not save the document record");
       expect(storageUploadMock).toHaveBeenCalledTimes(1);
       expect(storageRemoveMock).toHaveBeenCalledTimes(1);
 
-      // Ensure it's removing the exact path generated
       const uploadedPath = storageUploadMock.mock.calls[0][0];
       const removedPathArray = storageRemoveMock.mock.calls[0][0];
       expect(removedPathArray).toEqual([uploadedPath]);

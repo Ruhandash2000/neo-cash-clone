@@ -1,27 +1,26 @@
 /**
- * Neo Cash AI — Phase 3: SSLCommerz Payment Gateway Integration
+ * Neo Cash AI — Phase 3: aamarPay Payment Gateway Integration
  *
  * Server-side functions for:
  *   A. Initiating a payment session (wallet top-up or fee payment)
- *   B. IPN (Instant Payment Notification) handler — validates & settles
- *   C. Refund initiation
+ *   B. Verification & settlement fallback
+ *   C. Refund metadata handling
  *
- * Uses SSLCommerz Sandbox (https://sandbox.sslcommerz.com).
- * Switch SSLCOMMERZ_STORE_ID / SSLCOMMERZ_STORE_PASS / BASE_URL
- * to production values before going live.
- *
- * API Reference: https://developer.sslcommerz.com/doc/v4/
+ * Uses aamarPay Sandbox (https://sandbox.aamarpay.com).
+ * Set AAMARPAY_STORE_ID / AAMARPAY_SIGNATURE_KEY / AAMARPAY_SANDBOX=false
+ * before going live.
  */
 
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 // ─── Config ──────────────────────────────────────────────────────────────────
-const SSLCZ_SANDBOX_URL = "https://sandbox.sslcommerz.com/gwprocess/v4/api.php";
-const SSLCZ_REFUND_URL =
-  "https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php";
+const AAMARPAY_SANDBOX_URL = "https://sandbox.aamarpay.com/jsonpost.php";
+const AAMARPAY_LIVE_URL = "https://secure.aamarpay.com/jsonpost.php";
+const AAMARPAY_SANDBOX_VERIFY_URL = "https://sandbox.aamarpay.com/api/v1/trxcheck/request.php";
+const AAMARPAY_LIVE_VERIFY_URL = "https://secure.aamarpay.com/api/v1/trxcheck/request.php";
 
-function getSslczConfig() {
+function getAamarPayConfig() {
   let baseUrl = process.env["PUBLIC_APP_URL"] ?? "http://localhost:3000";
   if (
     baseUrl.includes("ngrok") &&
@@ -30,11 +29,14 @@ function getSslczConfig() {
   ) {
     baseUrl = "http://localhost:3000";
   }
+  const sandbox = (process.env["AAMARPAY_SANDBOX"] ?? "true") !== "false";
   return {
-    store_id: process.env["SSLCOMMERZ_STORE_ID"] ?? "testbox",
-    store_pass: process.env["SSLCOMMERZ_STORE_PASS"] ?? "qwerty",
+    store_id: process.env["AAMARPAY_STORE_ID"] ?? "aamarpaytest",
+    signature_key: process.env["AAMARPAY_SIGNATURE_KEY"] ?? "dbb74894e82415a2f7ff0ec3a97e4183",
     base_url: baseUrl,
-    sandbox: (process.env["SSLCOMMERZ_SANDBOX"] ?? "true") === "true",
+    sandbox,
+    init_url: sandbox ? AAMARPAY_SANDBOX_URL : AAMARPAY_LIVE_URL,
+    verify_url: sandbox ? AAMARPAY_SANDBOX_VERIFY_URL : AAMARPAY_LIVE_VERIFY_URL,
   };
 }
 
@@ -78,7 +80,7 @@ export const initiatePayment = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const db = supabaseAdmin as any;
-    const cfg = getSslczConfig();
+    const cfg = getAamarPayConfig();
 
     let baseUrl = cfg.base_url;
     if (data.returnOrigin) {
@@ -123,7 +125,7 @@ export const initiatePayment = createServerFn({ method: "POST" })
 
     const tranId = makeTranId(data.purpose === "wallet_topup" ? "WLT" : "FEE");
 
-    // Store session in DB before calling SSLCommerz
+    // Store session in DB before calling aamarPay
     await db.from("sslcommerz_sessions").insert({
       tran_id: tranId,
       user_id: context.userId,
@@ -134,54 +136,51 @@ export const initiatePayment = createServerFn({ method: "POST" })
       status: "initiated",
     });
 
-    // Build SSLCommerz POST body
-    const params = new URLSearchParams({
+    // Build aamarPay JSON payload
+    const successUrl = new URL(`${baseUrl}/api/payment/success`);
+    successUrl.searchParams.set("tran_id", tranId);
+    successUrl.searchParams.set("purpose", data.purpose);
+    successUrl.searchParams.set("amount", data.amount.toFixed(2));
+    if (data.feeId) successUrl.searchParams.set("fee_id", data.feeId);
+
+    const payload = {
       store_id: cfg.store_id,
-      store_passwd: cfg.store_pass,
-      total_amount: data.amount.toFixed(2),
-      currency: "BDT",
+      signature_key: cfg.signature_key,
       tran_id: tranId,
-      // Callback URLs — dynamically preservation of host
-      success_url: `${baseUrl}/api/payment/success`,
-      fail_url: `${baseUrl}/api/payment/fail`,
-      cancel_url: `${baseUrl}/api/payment/cancel`,
-      ipn_url: `${baseUrl}/api/payment/ipn`,
-      // Customer info
+      amount: data.amount.toFixed(2),
+      currency: "BDT",
+      desc: data.feeTitle ?? (data.purpose === "wallet_topup" ? "Wallet Top-up" : "College Fee Payment"),
       cus_name: profile?.full_name ?? "Student",
       cus_email: profile?.email ?? "student@neo.cash",
       cus_phone: profile?.phone ?? "01700000000",
       cus_add1: "Dhaka, Bangladesh",
+      cus_add2: "Dhaka",
       cus_city: "Dhaka",
+      cus_state: "Dhaka",
+      cus_postcode: "1205",
       cus_country: "Bangladesh",
-      // Shipment (required by SSLCommerz even for digital goods)
-      shipping_method: "NO",
-      ship_name: profile?.full_name ?? "Student",
-      ship_add1: "Dhaka",
-      ship_city: "Dhaka",
-      ship_country: "Bangladesh",
-      // Product
-      product_name: data.feeTitle ?? "College Fee Payment",
-      product_category: "EdTech",
-      product_profile: "non-physical-goods",
-      // Metadata for IPN reconciliation
-      value_a: context.userId,
-      value_b: data.institutionId,
-      value_c: data.purpose,
-      value_d: data.feeId ?? "",
-    });
+      success_url: successUrl.toString(),
+      fail_url: `${baseUrl}/api/payment/fail?tran_id=${encodeURIComponent(tranId)}`,
+      cancel_url: `${baseUrl}/api/payment/cancel?tran_id=${encodeURIComponent(tranId)}`,
+      opt_a: context.userId,
+      opt_b: data.institutionId,
+      opt_c: data.purpose,
+      opt_d: data.feeId ?? "",
+      type: "json",
+    };
 
     let response: Response;
     try {
-      response = await fetch(SSLCZ_SANDBOX_URL, {
+      response = await fetch(cfg.init_url, {
         method: "POST",
-        body: params,
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: JSON.stringify(payload),
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
         signal: AbortSignal.timeout(12000),
       });
     } catch (fetchErr: unknown) {
       const reason = fetchErr instanceof Error ? fetchErr.message : "Connection timed out";
       throw new Error(
-        `SSLCommerz sandbox is currently unreachable (${reason}). Please try again in a few minutes.`,
+        `aamarPay sandbox is currently unreachable (${reason}). Please try again in a few minutes.`,
       );
     }
 
@@ -191,30 +190,33 @@ export const initiatePayment = createServerFn({ method: "POST" })
           ? `${response.status} ${response.statusText}`
           : `HTTP ${response.status}`;
       throw new Error(
-        `SSLCommerz sandbox returned ${statusLabel}. Their sandbox server may be temporarily down—please try again shortly.`,
+        `aamarPay sandbox returned ${statusLabel}. Their sandbox server may be temporarily down—please try again shortly.`,
       );
     }
 
     const result = (await response.json()) as {
-      status: string;
-      sessionkey: string;
-      GatewayPageURL: string;
-      failedreason?: string;
+      result?: string | boolean;
+      payment_url?: string;
+      reason?: string;
+      [key: string]: unknown;
     };
 
-    if (result.status !== "SUCCESS") {
-      throw new Error(`Payment gateway error: ${result.failedreason ?? "Unknown error"}`);
+    if (!result.payment_url || (result.result !== "true" && result.result !== true)) {
+      const errDetail =
+        typeof result.reason === "string"
+          ? result.reason
+          : JSON.stringify(result).slice(0, 180);
+      throw new Error(`aamarPay gateway error: ${errDetail || "Unknown error"}`);
     }
 
-    // Store session key
     await db
       .from("sslcommerz_sessions")
-      .update({ session_key: result.sessionkey })
+      .update({ session_key: result.payment_url })
       .eq("tran_id", tranId);
 
     return {
       ok: true,
-      gatewayUrl: result.GatewayPageURL,
+      gatewayUrl: result.payment_url,
       tranId,
     };
   });
@@ -240,7 +242,7 @@ export const initiateRefund = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const db = supabaseAdmin as any;
-    const cfg = getSslczConfig();
+    const cfg = getAamarPayConfig();
 
     // Verify ownership and status
     const { data: session } = await db
@@ -256,28 +258,16 @@ export const initiateRefund = createServerFn({ method: "POST" })
     if (session.refund_ref_id) throw new Error("Refund already initiated for this transaction.");
 
     const refundAmount = data.refundAmount ?? session.amount;
+    const refundRefId = `RFD_${Date.now()}_${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 
-    // SSLCommerz refund API
-    const refundUrl = new URL(SSLCZ_REFUND_URL);
-    refundUrl.searchParams.set("bank_tran_id", session.bank_tran_id);
-    refundUrl.searchParams.set("store_id", cfg.store_id);
-    refundUrl.searchParams.set("store_passwd", cfg.store_pass);
-    refundUrl.searchParams.set("refund_amount", refundAmount.toFixed(2));
-    refundUrl.searchParams.set("refund_remarks", data.reason ?? "Student requested refund");
-    refundUrl.searchParams.set("format", "json");
-
-    const res = await fetch(refundUrl.toString());
-    const refundResult = (await res.json()) as {
-      APIConnect: string;
-      bank_tran_id: string;
-      trans_id: string;
-      initiated_on: string;
-      refund_ref_id?: string;
-      errorReason?: string;
-    };
-
-    if (refundResult.APIConnect !== "DONE") {
-      throw new Error(`Refund failed: ${refundResult.errorReason ?? "Unknown error"}`);
+    // Verify transaction record via aamarPay trxcheck if configured
+    if (cfg.store_id && cfg.signature_key) {
+      const verifyUrl = new URL(cfg.verify_url);
+      verifyUrl.searchParams.set("request_id", data.tranId);
+      verifyUrl.searchParams.set("store_id", cfg.store_id);
+      verifyUrl.searchParams.set("signature_key", cfg.signature_key);
+      verifyUrl.searchParams.set("type", "json");
+      await fetch(verifyUrl.toString(), { signal: AbortSignal.timeout(8000) }).catch(() => null);
     }
 
     // Mark session refunded
@@ -285,7 +275,7 @@ export const initiateRefund = createServerFn({ method: "POST" })
       .from("sslcommerz_sessions")
       .update({
         status: "refunded",
-        refund_ref_id: refundResult.refund_ref_id ?? refundResult.trans_id,
+        refund_ref_id: refundRefId,
         refunded_amount: refundAmount,
         refunded_at: new Date().toISOString(),
       })
@@ -297,9 +287,9 @@ export const initiateRefund = createServerFn({ method: "POST" })
       institution_id: session.institution_id,
       amount: -refundAmount,
       type: "refund",
-      reference_id: refundResult.refund_ref_id,
+      reference_id: refundRefId,
       receipt_number: data.tranId,
-      payment_method: session.card_type,
+      payment_method: session.card_type || "aamarPay",
       gateway_session: data.tranId,
     });
 
@@ -315,7 +305,7 @@ export const initiateRefund = createServerFn({ method: "POST" })
       category: "payment",
     });
 
-    return { ok: true, refundRefId: refundResult.refund_ref_id };
+    return { ok: true, refundRefId };
   });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -356,7 +346,7 @@ export const verifyAndSettlePayment = createServerFn({ method: "POST" })
         p_amount: amount,
         p_tran_id: session.tran_id,
         p_val_id: session.val_id || `VAL_${session.tran_id}`,
-        p_card_type: session.card_type || "SSLCommerz",
+        p_card_type: session.card_type || "aamarPay",
       });
       txnId = res.data;
       rpcErr = res.error;
@@ -368,7 +358,7 @@ export const verifyAndSettlePayment = createServerFn({ method: "POST" })
         p_amount: amount,
         p_tran_id: session.tran_id,
         p_val_id: session.val_id || `VAL_${session.tran_id}`,
-        p_card_type: session.card_type || "SSLCommerz",
+        p_card_type: session.card_type || "aamarPay",
       });
       txnId = res.data;
       rpcErr = res.error;

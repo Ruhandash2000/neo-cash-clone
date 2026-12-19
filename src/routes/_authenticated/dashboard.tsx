@@ -235,6 +235,17 @@ function Dashboard() {
         return;
       }
 
+      if (typeof window !== "undefined") {
+        const loginAuditKey = `neo-login-recorded:${profile.id}`;
+        if (!window.sessionStorage.getItem(loginAuditKey)) {
+          window.sessionStorage.setItem(loginAuditKey, "1");
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          void (supabase.rpc as any)("record_user_login", { p_method: "session" }).catch(() => {
+            // Non-fatal if Phase 39 migration is not yet applied
+          });
+        }
+      }
+
       actions.activateSessionUser({
         id: profile.id,
         userId: profile.username,

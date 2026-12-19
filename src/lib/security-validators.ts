@@ -4,8 +4,16 @@ export function validateDocumentUpload(d: any) {
   if (!d.mimeType || !["image/jpeg", "image/png", "application/pdf"].includes(d.mimeType)) {
     throw new Error("Invalid or unsupported file type");
   }
-  if (d.docType !== "id_card" && d.docType !== "application_form") {
+  if (
+    !["id_card", "application_form", "student_identity", "guardian_id_card"].includes(d.docType)
+  ) {
     throw new Error("Invalid document type");
+  }
+  if (
+    d.docType === "student_identity" &&
+    !["nid", "birth_registration"].includes(d.identityDocKind)
+  ) {
+    throw new Error("Select a valid student identity document type");
   }
 
   let base64String = d.base64Data;

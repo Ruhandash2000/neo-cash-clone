@@ -87,7 +87,13 @@ export function LoginModal({
   if (!open) return null;
 
   /** Complete login process and navigate to dashboard */
-  const finishLogin = async () => {
+  const finishLogin = async (method: "password" | "biometric" | "signup" = "password") => {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (supabase.rpc as any)("record_user_login", { p_method: method });
+    } catch {
+      // Non-fatal if migration not yet pushed
+    }
     onClose();
     await navigate({ to: "/dashboard", search: {}, replace: true });
   };
@@ -147,7 +153,7 @@ export function LoginModal({
       return;
     }
     // Skip immediate verification, go straight to dashboard
-    void finishLogin();
+    void finishLogin("signup");
   };
 
   /** Enroll biometric passkey during signup */
@@ -237,7 +243,7 @@ export function LoginModal({
     });
 
     if (!remember) sessionStorage.setItem("neo-session-only", "1");
-    await finishLogin();
+    await finishLogin("password");
   };
 
   /** Trigger Google OAuth 2.0 single sign-on redirect via Supabase */
@@ -280,7 +286,7 @@ export function LoginModal({
       return;
     }
     setStatus({ tone: "success", message: "Verified. Welcome to Neo Cashless!" });
-    await finishLogin();
+    await finishLogin("biometric");
   };
 
   const handleForgot = async (event: React.FormEvent) => {

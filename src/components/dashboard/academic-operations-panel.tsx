@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, BookOpen, Layers3, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { runFeeRemindersNow } from "@/lib/fee-reminders.functions";
 
 type Department = { id: string; name: string; is_archived: boolean };
 type AcademicClass = {
@@ -109,6 +110,10 @@ export function AcademicOperationsPanel({
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [assigningFee, setAssigningFee] = useState(false);
+  const [sendingAlert, setSendingAlert] = useState(false);
+  const [runningReminders, setRunningReminders] = useState(false);
+  const [lastFeeNotice, setLastFeeNotice] = useState<string | null>(null);
   const [reviewingStudentId, setReviewingStudentId] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
 
@@ -428,59 +433,97 @@ export function AcademicOperationsPanel({
 
   const assignFee = async (e: FormEvent) => {
     e.preventDefault();
+    if (assigningFee) return;
     const amount = Number(feeAmount);
     if (!feeTitle.trim() || !Number.isFinite(amount) || amount <= 0 || !feeDate) {
       toast.error("Enter a fee name, positive amount, and due date.");
       return;
     }
-    setSaving(true);
-    const { data, error } = await supabase.rpc("assign_cohort_fee", {
-      p_institution_id: institutionId,
-      p_title: feeTitle.trim(),
-      p_amount: amount,
-      p_due_date: feeDate,
-      p_category: feeCategory,
-      p_department_id: feeScope.departmentId || null,
-      p_class_id: feeScope.classId || null,
-      p_section_id: feeScope.sectionId || null,
-      p_session_year: feeScope.sessionYear || null,
-      p_semester: feeScope.semester || null,
-    });
-    setSaving(false);
-    if (error) {
-      toast.error("Fee assignment failed. Check the target and try again.");
-      return;
+    const cleanTitle = feeTitle.trim();
+    setAssigningFee(true);
+    setLastFeeNotice(null);
+    try {
+      const { data, error } = await supabase.rpc("assign_cohort_fee", {
+        p_institution_id: institutionId,
+        p_title: cleanTitle,
+        p_amount: amount,
+        p_due_date: feeDate,
+        p_category: feeCategory,
+        p_department_id: feeScope.departmentId || null,
+        p_class_id: feeScope.classId || null,
+        p_section_id: feeScope.sectionId || null,
+        p_session_year: feeScope.sessionYear || null,
+        p_semester: feeScope.semester || null,
+      });
+      if (error) {
+        toast.error("Fee assignment failed. Check the target and try again.");
+        return;
+      }
+      const result = data as { assigned_count?: number } | null;
+      const count = result?.assigned_count ?? 0;
+      setFeeTitle("");
+      setFeeAmount("");
+      setFeeDate("");
+      await invalidate();
+      setLastFeeNotice(
+        `Assigned "${cleanTitle}" (৳${amount}) to ${count} student(s). Late-joining students in this cohort will also receive it automatically.`,
+      );
+      toast.success("Fee assigned to " + count + " students.");
+    } catch {
+      toast.error("Fee assignment failed. Please try again.");
+    } finally {
+      setAssigningFee(false);
     }
-    const result = data as { assigned_count?: number } | null;
-    await invalidate();
-    toast.success("Fee assigned to " + (result?.assigned_count ?? 0) + " students.");
   };
+
   const sendAlert = async (e: FormEvent) => {
     e.preventDefault();
+    if (sendingAlert) return;
     if (!alertTitle.trim() || !alertBody.trim()) {
       toast.error("Enter an alert title and message.");
       return;
     }
-    setSaving(true);
-    const { data, error } = await supabase.rpc("send_cohort_announcement", {
-      p_title: alertTitle.trim(),
-      p_body: alertBody.trim(),
-      p_department_id: alertScope.departmentId || null,
-      p_class_id: alertScope.classId || null,
-      p_section_id: alertScope.sectionId || null,
-      p_session_year: alertScope.sessionYear || null,
-      p_semester: alertScope.semester || null,
-    });
-    setSaving(false);
-    if (error) {
-      toast.error("The alert could not be sent. Check its target and try again.");
-      return;
+    setSendingAlert(true);
+    try {
+      const { data, error } = await supabase.rpc("send_cohort_announcement", {
+        p_title: alertTitle.trim(),
+        p_body: alertBody.trim(),
+        p_department_id: alertScope.departmentId || null,
+        p_class_id: alertScope.classId || null,
+        p_section_id: alertScope.sectionId || null,
+        p_session_year: alertScope.sessionYear || null,
+        p_semester: alertScope.semester || null,
+      });
+      if (error) {
+        toast.error("The alert could not be sent. Check its target and try again.");
+        return;
+      }
+      const result = data as { recipient_count?: number } | null;
+      await invalidate();
+      setAlertTitle("");
+      setAlertBody("");
+      toast.success("Alert sent to " + (result?.recipient_count ?? 0) + " students.");
+    } catch {
+      toast.error("The alert could not be sent. Please try again.");
+    } finally {
+      setSendingAlert(false);
     }
-    const result = data as { recipient_count?: number } | null;
-    await invalidate();
-    setAlertTitle("");
-    setAlertBody("");
-    toast.success("Alert sent to " + (result?.recipient_count ?? 0) + " students.");
+  };
+
+  const handleRunReminders = async () => {
+    if (runningReminders) return;
+    setRunningReminders(true);
+    try {
+      const res = await runFeeRemindersNow();
+      await invalidate();
+      toast.success(
+        `Reminders processed: ${res.student_alerts ?? 0} student alert(s), ${res.admin_alerts ?? 0} overdue admin red alert(s), ${res.emails?.sent ?? 0} email(s) sent.`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to run reminders.");
+    } finally {
+      setRunningReminders(false);
+    }
   };
 
   if (!institutionId)
@@ -938,11 +981,36 @@ export function AcademicOperationsPanel({
               onChange={(key, value) => setFeeScope((s) => updateScope(s, key, value))}
             />
             <p style={{ margin: 0, color: "var(--ms-text-dim, #8C7A6A)", fontSize: 12 }}>
-              Target: {scopeLabel(feeScope)}. Only approved students receive this fee.
+              Target: {scopeLabel(feeScope)}. Approved & newly placed students in this scope receive
+              this fee automatically.
             </p>
-            <button style={button} disabled={saving}>
-              <Plus size={16} /> Assign fee
+            <button
+              type="submit"
+              style={{
+                ...button,
+                opacity: assigningFee ? 0.65 : 1,
+                cursor: assigningFee ? "not-allowed" : "pointer",
+              }}
+              disabled={assigningFee}
+            >
+              <Plus size={16} /> {assigningFee ? "Assigning fee..." : "Assign fee"}
             </button>
+            {lastFeeNotice && (
+              <p
+                role="status"
+                style={{
+                  margin: 0,
+                  padding: "8px 10px",
+                  borderRadius: 8,
+                  background: "rgba(4, 120, 87, 0.1)",
+                  color: "#047857",
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
+                {lastFeeNotice}
+              </p>
+            )}
           </form>
         )}
         <div style={{ display: "grid", gap: 14 }}>
@@ -981,8 +1049,32 @@ export function AcademicOperationsPanel({
               <p style={{ margin: 0, color: "var(--ms-text-dim, #8C7A6A)", fontSize: 12 }}>
                 Target: {scopeLabel(alertScope)}.
               </p>
-              <button style={button} disabled={saving}>
-                <Bell size={16} /> Send alert
+              <button
+                type="submit"
+                style={{
+                  ...button,
+                  opacity: sendingAlert ? 0.65 : 1,
+                  cursor: sendingAlert ? "not-allowed" : "pointer",
+                }}
+                disabled={sendingAlert}
+              >
+                <Bell size={16} /> {sendingAlert ? "Sending alert..." : "Send alert"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleRunReminders()}
+                disabled={runningReminders}
+                style={{
+                  ...button,
+                  background: "rgba(220, 38, 38, 0.1)",
+                  color: "#B91C1C",
+                  border: "1px solid rgba(220, 38, 38, 0.28)",
+                  opacity: runningReminders ? 0.65 : 1,
+                  cursor: runningReminders ? "not-allowed" : "pointer",
+                }}
+              >
+                <Bell size={16} />{" "}
+                {runningReminders ? "Processing reminders..." : "Run due fee reminders now"}
               </button>
             </form>
           )}

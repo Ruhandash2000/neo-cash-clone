@@ -17,6 +17,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as VerifyStudentRouteImport } from './routes/verify-student'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
+import { Route as ApiCronFeeRemindersRouteImport } from './routes/api/cron/fee-reminders'
 import { Route as ApiPaymentCancelRouteImport } from './routes/api/payment/cancel'
 import { Route as ApiPaymentFailRouteImport } from './routes/api/payment/fail'
 import { Route as ApiPaymentSuccessRouteImport } from './routes/api/payment/success'
@@ -60,6 +61,11 @@ const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiCronFeeRemindersRoute = ApiCronFeeRemindersRouteImport.update({
+  id: '/api/cron/fee-reminders',
+  path: '/api/cron/fee-reminders',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPaymentCancelRoute = ApiPaymentCancelRouteImport.update({
   id: '/api/payment/cancel',
   path: '/api/payment/cancel',
@@ -84,6 +90,7 @@ export interface FileRoutesByFullPath {
   '/signup': typeof SignupRoute
   '/verify-student': typeof VerifyStudentRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
+  '/api/cron/fee-reminders': typeof ApiCronFeeRemindersRoute
   '/api/payment/cancel': typeof ApiPaymentCancelRoute
   '/api/payment/fail': typeof ApiPaymentFailRoute
   '/api/payment/success': typeof ApiPaymentSuccessRoute
@@ -96,6 +103,7 @@ export interface FileRoutesByTo {
   '/signup': typeof SignupRoute
   '/verify-student': typeof VerifyStudentRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
+  '/api/cron/fee-reminders': typeof ApiCronFeeRemindersRoute
   '/api/payment/cancel': typeof ApiPaymentCancelRoute
   '/api/payment/fail': typeof ApiPaymentFailRoute
   '/api/payment/success': typeof ApiPaymentSuccessRoute
@@ -110,6 +118,7 @@ export interface FileRoutesById {
   '/signup': typeof SignupRoute
   '/verify-student': typeof VerifyStudentRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
+  '/api/cron/fee-reminders': typeof ApiCronFeeRemindersRoute
   '/api/payment/cancel': typeof ApiPaymentCancelRoute
   '/api/payment/fail': typeof ApiPaymentFailRoute
   '/api/payment/success': typeof ApiPaymentSuccessRoute
@@ -124,6 +133,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/verify-student'
     | '/dashboard'
+    | '/api/cron/fee-reminders'
     | '/api/payment/cancel'
     | '/api/payment/fail'
     | '/api/payment/success'
@@ -136,6 +146,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/verify-student'
     | '/dashboard'
+    | '/api/cron/fee-reminders'
     | '/api/payment/cancel'
     | '/api/payment/fail'
     | '/api/payment/success'
@@ -149,6 +160,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/verify-student'
     | '/_authenticated/dashboard'
+    | '/api/cron/fee-reminders'
     | '/api/payment/cancel'
     | '/api/payment/fail'
     | '/api/payment/success'
@@ -162,6 +174,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
   VerifyStudentRoute: typeof VerifyStudentRoute
+  ApiCronFeeRemindersRoute: typeof ApiCronFeeRemindersRoute
   ApiPaymentCancelRoute: typeof ApiPaymentCancelRoute
   ApiPaymentFailRoute: typeof ApiPaymentFailRoute
   ApiPaymentSuccessRoute: typeof ApiPaymentSuccessRoute
@@ -225,6 +238,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDashboardRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/cron/fee-reminders': {
+      id: '/api/cron/fee-reminders'
+      path: '/api/cron/fee-reminders'
+      fullPath: '/api/cron/fee-reminders'
+      preLoaderRoute: typeof ApiCronFeeRemindersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/payment/cancel': {
       id: '/api/payment/cancel'
       path: '/api/payment/cancel'
@@ -268,6 +288,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
   VerifyStudentRoute: VerifyStudentRoute,
+  ApiCronFeeRemindersRoute: ApiCronFeeRemindersRoute,
   ApiPaymentCancelRoute: ApiPaymentCancelRoute,
   ApiPaymentFailRoute: ApiPaymentFailRoute,
   ApiPaymentSuccessRoute: ApiPaymentSuccessRoute,

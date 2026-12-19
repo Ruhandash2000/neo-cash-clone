@@ -99,6 +99,12 @@ export interface PartialApplication {
   statement?: string;
   guardianName: string;
   guardianPhone: string;
+  guardianApprovalMode?: "guardian_signature" | "admin_exception";
+  guardianRelation?: "mother" | "father";
+  guardianRelationVerified?: boolean;
+  applicationFormVerified?: boolean;
+  settlementDays?: number;
+  approvalSource?: "ai_guardian_signature" | "admin_exception" | "head_review";
   guardianIdDocUrl: string;
   guardianSignatureDocUrl?: string;
   studentSignatureDocUrl?: string;

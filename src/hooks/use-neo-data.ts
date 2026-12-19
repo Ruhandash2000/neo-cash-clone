@@ -14,6 +14,10 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import {
+  adminApproveGuardianException as adminApproveGuardianExceptionServer,
+  submitPartialApplication as submitPartialApplicationServer,
+} from "@/lib/partial-payment.functions";
+import {
   profileQueries,
   profileMutations,
   institutionQueries,
@@ -162,11 +166,16 @@ export function useHeadApplicationQueue(institutionId: string) {
 export function useSubmitPartialApplication() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: partialApplicationMutations.submit,
-    onSuccess: () => {
+    mutationFn: (params: import("@/lib/partial-payment.functions").SubmitPartialApplicationInput) =>
+      submitPartialApplicationServer({ data: params }),
+    onSuccess: (result) => {
       void qc.invalidateQueries({ queryKey: ["partial-applications"] });
       void qc.invalidateQueries({ queryKey: ["fees"] });
-      toast.success("Application submitted successfully. Admin will review shortly.");
+      toast.success(
+        result.auto_approved
+          ? `Approved automatically. Full payment is due by ${result.deadline}.`
+          : "Application submitted successfully. Admin will review shortly.",
+      );
     },
     onError: (err: Error) => toast.error(`Submission failed: ${err.message}`),
   });
@@ -186,6 +195,21 @@ export function useAdminReviewPartial() {
       toast.success("Application reviewed successfully");
     },
     onError: (err: Error) => toast.error(`Review failed: ${err.message}`),
+  });
+}
+
+export function useAdminApproveGuardianException() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (params: { appId: string; settlementDays: number; notes: string }) =>
+      adminApproveGuardianExceptionServer({ data: params }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["partial-applications"] });
+      void qc.invalidateQueries({ queryKey: ["fees"] });
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
+      toast.success("Admin exception approved. The student now has the selected payment window.");
+    },
+    onError: (error: Error) => toast.error(`Approval failed: ${error.message}`),
   });
 }
 

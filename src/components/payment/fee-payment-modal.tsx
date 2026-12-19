@@ -384,7 +384,7 @@ export function FeePaymentModal({ fee, institutionId, onClose }: Props) {
           >
             <ShieldCheck size={14} style={{ color: "#047857", flexShrink: 0, marginTop: "1px" }} />
             <span>
-              Secured by <strong style={{ color: "#241A14" }}>SSLCommerz</strong> — Bangladesh's
+              Secured by <strong style={{ color: "#241A14" }}>aamarPay</strong> — Bangladesh's
               leading payment gateway. Pay with bKash, Nagad, Rocket, Visa, Mastercard, or DBBL
               Nexus.
             </span>
@@ -419,7 +419,7 @@ export function FeePaymentModal({ fee, institutionId, onClose }: Props) {
               </>
             ) : (
               <>
-                Pay {amountFmt(payAmount)} via SSLCommerz Gateway <ChevronRight size={16} />
+                Pay {amountFmt(payAmount)} via aamarPay Gateway <ChevronRight size={16} />
               </>
             )}
           </button>
@@ -432,7 +432,7 @@ export function FeePaymentModal({ fee, institutionId, onClose }: Props) {
               color: "#8C7A6A",
             }}
           >
-            You will be redirected to SSLCommerz secure checkout.
+            You will be redirected to aamarPay secure checkout.
           </p>
         </div>
       </div>

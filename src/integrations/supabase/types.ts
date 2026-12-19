@@ -276,6 +276,15 @@ export type Database = {
           hardship_statement: string | null;
           guardian_name: string | null;
           guardian_phone: string | null;
+          guardian_relation: "mother" | "father" | null;
+          guardian_approval_mode: "guardian_signature" | "admin_exception";
+          student_identity_doc_id: string | null;
+          guardian_id_doc_id: string | null;
+          application_form_doc_id: string | null;
+          guardian_relation_verified: boolean;
+          application_form_verified: boolean;
+          settlement_days: number;
+          approval_source: "ai_guardian_signature" | "admin_exception" | "head_review" | null;
           guardian_nid_doc_path: string | null;
           guardian_signature_path: string | null;
           student_signature_path: string | null;
@@ -307,6 +316,15 @@ export type Database = {
           hardship_statement?: string | null;
           guardian_name?: string | null;
           guardian_phone?: string | null;
+          guardian_relation?: "mother" | "father" | null;
+          guardian_approval_mode?: "guardian_signature" | "admin_exception";
+          student_identity_doc_id?: string | null;
+          guardian_id_doc_id?: string | null;
+          application_form_doc_id?: string | null;
+          guardian_relation_verified?: boolean;
+          application_form_verified?: boolean;
+          settlement_days?: number;
+          approval_source?: "ai_guardian_signature" | "admin_exception" | "head_review" | null;
           guardian_nid_doc_path?: string | null;
           guardian_signature_path?: string | null;
           student_signature_path?: string | null;
@@ -320,6 +338,88 @@ export type Database = {
       };
 
       // ── notifications ───────────────────────
+      document_uploads: {
+        Row: {
+          id: string;
+          student_id: string;
+          partial_app_id: string | null;
+          doc_type: "id_card" | "application_form" | "student_identity" | "guardian_id_card";
+          identity_doc_kind: "nid" | "birth_registration" | null;
+          storage_path: string;
+          public_url: string | null;
+          file_name: string;
+          file_size_bytes: number | null;
+          mime_type: string | null;
+          uploaded_at: string | null;
+          expires_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          student_id: string;
+          partial_app_id?: string | null;
+          doc_type: "id_card" | "application_form" | "student_identity" | "guardian_id_card";
+          identity_doc_kind?: "nid" | "birth_registration" | null;
+          storage_path: string;
+          public_url?: string | null;
+          file_name: string;
+          file_size_bytes?: number | null;
+          mime_type?: string | null;
+          uploaded_at?: string | null;
+          expires_at?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["document_uploads"]["Insert"]>;
+        Relationships: [];
+      };
+
+      signature_verifications: {
+        Row: {
+          id: string;
+          partial_app_id: string;
+          student_id: string;
+          id_card_doc_id: string | null;
+          guardian_id_doc_id: string | null;
+          application_doc_id: string | null;
+          similarity_score: number | null;
+          ai_verdict: "verified" | "rejected" | "manual_review" | "pending" | null;
+          ai_reasoning: string | null;
+          ai_model: string | null;
+          verified_at: string | null;
+          reviewed_by: string | null;
+          admin_override: "approved" | "rejected" | null;
+          guardian_relation: "mother" | "father" | null;
+          guardian_relation_matched: boolean;
+          guardian_name_matched: boolean;
+          application_form_valid: boolean;
+          student_parent_name: string | null;
+          guardian_id_name: string | null;
+          student_name_on_application: string | null;
+        };
+        Insert: {
+          id?: string;
+          partial_app_id: string;
+          student_id: string;
+          id_card_doc_id?: string | null;
+          guardian_id_doc_id?: string | null;
+          application_doc_id?: string | null;
+          similarity_score?: number | null;
+          ai_verdict?: "verified" | "rejected" | "manual_review" | "pending" | null;
+          ai_reasoning?: string | null;
+          ai_model?: string | null;
+          verified_at?: string | null;
+          reviewed_by?: string | null;
+          admin_override?: "approved" | "rejected" | null;
+          guardian_relation?: "mother" | "father" | null;
+          guardian_relation_matched?: boolean;
+          guardian_name_matched?: boolean;
+          application_form_valid?: boolean;
+          student_parent_name?: string | null;
+          guardian_id_name?: string | null;
+          student_name_on_application?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["signature_verifications"]["Insert"]>;
+        Relationships: [];
+      };
+
       notifications: {
         Row: {
           id: string;
