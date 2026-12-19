@@ -115,8 +115,10 @@ export function usePayFeeFromWallet() {
     mutationFn: ({ feeId, amount }: { feeId: string; amount: number }) =>
       feeMutations.payFromWallet(feeId, amount),
     onSuccess: (data) => {
+      void qc.invalidateQueries({ queryKey: ["wallet"] });
       void qc.invalidateQueries({ queryKey: ["fees"] });
       void qc.invalidateQueries({ queryKey: ["transactions"] });
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
       toast.success(`Payment successful! Receipt: ${data.receipt_number}`);
     },
     onError: (err: Error) => toast.error(err.message),
@@ -353,9 +355,11 @@ export function useDonate() {
     mutationFn: ({ amount, message }: { amount: number; message?: string }) =>
       donationMutations.donate(amount, message),
     onSuccess: (data) => {
+      void qc.invalidateQueries({ queryKey: ["wallet"] });
       void qc.invalidateQueries({ queryKey: ["donations"] });
       void qc.invalidateQueries({ queryKey: ["leaderboard"] });
       void qc.invalidateQueries({ queryKey: ["transactions"] });
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
       toast.success(`Donated! +${data.points_awarded} Impact Points earned 🎉`, {
         description: `Receipt: ${data.receipt}`,
       });

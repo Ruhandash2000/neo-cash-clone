@@ -2,9 +2,10 @@
  * AvatarUpload — Profile photo upload to the signed-in user's private folder.
  * Avatar objects are public-read in the existing bucket; writes are restricted by Storage RLS.
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Camera, Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { AvatarCropModal } from "@/components/ui/avatar-crop-modal";
 
 interface Props {
   src: string;
@@ -18,7 +19,15 @@ export function AvatarUpload({ src, name, size = 64, onChanged, editable = true 
   const [preview, setPreview] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [pendingCrop, setPendingCrop] = useState<{ url: string; fileName: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pendingCrop?.url) URL.revokeObjectURL(pendingCrop.url);
+    };
+  }, [pendingCrop]);
+
   const initials = name
     .split(" ")
     .map((word) => word[0])
@@ -26,7 +35,7 @@ export function AvatarUpload({ src, name, size = 64, onChanged, editable = true 
     .join("")
     .toUpperCase();
 
-  const handleFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFile = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
@@ -34,9 +43,29 @@ export function AvatarUpload({ src, name, size = 64, onChanged, editable = true 
     setErrorMessage(null);
     if (
       !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
-      file.size > 2 * 1024 * 1024
+      file.size > 10 * 1024 * 1024
     ) {
-      setErrorMessage("Choose a JPG, PNG, or WebP image under 2 MB.");
+      setErrorMessage("Choose a JPG, PNG, or WebP image under 10 MB.");
+      return;
+    }
+
+    if (pendingCrop?.url) URL.revokeObjectURL(pendingCrop.url);
+    const objectUrl = URL.createObjectURL(file);
+    setPendingCrop({ url: objectUrl, fileName: file.name });
+  };
+
+  const cancelCrop = () => {
+    if (pendingCrop?.url) URL.revokeObjectURL(pendingCrop.url);
+    setPendingCrop(null);
+  };
+
+  const uploadCroppedFile = async (file: File) => {
+    if (pendingCrop?.url) URL.revokeObjectURL(pendingCrop.url);
+    setPendingCrop(null);
+
+    setErrorMessage(null);
+    if (file.size > 2 * 1024 * 1024) {
+      setErrorMessage("Cropped image exceeds 2 MB. Try zooming in or choosing another photo.");
       return;
     }
 
@@ -80,6 +109,7 @@ export function AvatarUpload({ src, name, size = 64, onChanged, editable = true 
   };
 
   const displaySrc = preview || src || undefined;
+  const badgeSize = Math.min(26, Math.max(20, Math.round(size * 0.28)));
 
   return (
     <div
@@ -138,11 +168,11 @@ export function AvatarUpload({ src, name, size = 64, onChanged, editable = true 
             position: "absolute",
             bottom: 0,
             right: 0,
-            width: size * 0.34,
-            height: size * 0.34,
+            width: badgeSize,
+            height: badgeSize,
             borderRadius: "50%",
             background: "linear-gradient(135deg, var(--theme-color-500), var(--theme-color-900))",
-            border: "2px solid #FFF",
+            border: "2px solid #FFFFFF",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -150,7 +180,7 @@ export function AvatarUpload({ src, name, size = 64, onChanged, editable = true 
             boxShadow: "0 2px 6px rgba(0,0,0,0.2)",
           }}
         >
-          <Camera size={size * 0.18} color="#FFF" />
+          <Camera size={Math.round(badgeSize * 0.52)} color="#FFF" />
         </button>
       )}
       {errorMessage && (
@@ -173,8 +203,16 @@ export function AvatarUpload({ src, name, size = 64, onChanged, editable = true 
         type="file"
         accept="image/jpeg,image/png,image/webp"
         style={{ display: "none" }}
-        onChange={(event) => void handleFile(event)}
+        onChange={handleFile}
       />
+      {pendingCrop && (
+        <AvatarCropModal
+          imageSrc={pendingCrop.url}
+          fileName={pendingCrop.fileName}
+          onCancel={cancelCrop}
+          onConfirm={(croppedFile) => void uploadCroppedFile(croppedFile)}
+        />
+      )}
     </div>
   );
 }

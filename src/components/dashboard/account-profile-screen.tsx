@@ -131,7 +131,7 @@ export function AccountProfileScreen({
           gap: "12px",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
           <button
             type="button"
             onClick={onBack}
@@ -147,10 +147,12 @@ export function AccountProfileScreen({
               fontWeight: 600,
               fontSize: "0.84rem",
               cursor: "pointer",
+              whiteSpace: "nowrap",
+              flexShrink: 0,
             }}
           >
             <ArrowLeft size={15} />
-            Back to Overview
+            Back
           </button>
           <div>
             <h1 style={{ margin: 0, fontSize: "1.28rem", fontWeight: 800, color: headingCol }}>

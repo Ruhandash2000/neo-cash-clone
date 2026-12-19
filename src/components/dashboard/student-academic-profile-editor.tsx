@@ -443,14 +443,23 @@ export function StudentAcademicProfileEditor({
   return (
     <details
       style={{
-        margin: "14px 20px",
-        padding: 13,
-        border: "1px solid rgba(196,154,108,.35)",
-        borderRadius: 12,
-        background: "#FFF9F0",
+        width: "100%",
+        margin: 0,
+        boxSizing: "border-box",
+        padding: "12px 14px",
+        border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.3))",
+        borderRadius: "12px",
+        background: "var(--theme-color-50, #FDF9F3)",
       }}
     >
-      <summary style={{ cursor: "pointer", color: "#241A14", fontWeight: 800 }}>
+      <summary
+        style={{
+          cursor: "pointer",
+          color: "var(--ms-text-main, #241A14)",
+          fontWeight: 700,
+          fontSize: "0.9rem",
+        }}
+      >
         Edit academic profile
       </summary>
       <form onSubmit={save} style={{ display: "grid", gap: 10, marginTop: 12 }}>

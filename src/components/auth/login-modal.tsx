@@ -86,6 +86,16 @@ export function LoginModal({
 
   if (!open) return null;
 
+  /** Consume an optional post-login student tab saved from an email deep link */
+  const consumePostLoginTab = (): string | undefined => {
+    if (typeof window === "undefined") return undefined;
+    const saved = window.sessionStorage.getItem("neo_post_login_tab");
+    if (saved) window.sessionStorage.removeItem("neo_post_login_tab");
+    return saved && ["fees", "transactions", "donation", "overview"].includes(saved)
+      ? saved
+      : undefined;
+  };
+
   /** Complete login process and navigate to dashboard */
   const finishLogin = async (method: "password" | "biometric" | "signup" = "password") => {
     try {
@@ -94,8 +104,13 @@ export function LoginModal({
     } catch {
       // Non-fatal if migration not yet pushed
     }
+    const postTab = consumePostLoginTab();
     onClose();
-    await navigate({ to: "/dashboard", search: {}, replace: true });
+    await navigate({
+      to: "/dashboard",
+      search: postTab ? { tab: postTab } : {},
+      replace: true,
+    });
   };
 
   /** Update signup form fields */
@@ -214,7 +229,10 @@ export function LoginModal({
       .single();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const profile = profileData as any;
-    if (!profile || !["student", "admin", "head", "demo_controller"].includes(profile.role)) {
+    if (
+      !profile ||
+      !["student", "admin", "head", "provisioner", "demo_controller"].includes(profile.role)
+    ) {
       setStatus({
         tone: "error",
         message: "Your account has not been provisioned with an authorized role.",
@@ -227,7 +245,11 @@ export function LoginModal({
       userId: profile.username,
       email: data.user.email ?? "",
       fullName: profile.full_name || profile.username,
-      role: profile.role as "student" | "admin" | "head" | "demo_controller",
+      role: (profile.role === "provisioner" ? "admin" : profile.role) as
+        | "student"
+        | "admin"
+        | "head"
+        | "demo_controller",
       institutionId: profile.institution_id || "",
       institutionName: profile.institution_id || "",
       isDemoUser: profile.is_demo_user ?? false,
@@ -251,8 +273,11 @@ export function LoginModal({
     setStatus({ tone: "info", message: "Connecting to Google..." });
     setBusy(true);
     try {
-      // After Google OAuth, redirect to dashboard. Institution verification happens later via SSO.
-      const redirectUrl = `${window.location.origin}/dashboard`;
+      // After Google OAuth, redirect to dashboard (preserving any email deep-link tab).
+      const postTab = consumePostLoginTab();
+      const redirectUrl = postTab
+        ? `${window.location.origin}/dashboard?tab=${encodeURIComponent(postTab)}`
+        : `${window.location.origin}/dashboard`;
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {

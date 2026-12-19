@@ -139,9 +139,6 @@ export const initiatePayment = createServerFn({ method: "POST" })
     // Build aamarPay JSON payload
     const successUrl = new URL(`${baseUrl}/api/payment/success`);
     successUrl.searchParams.set("tran_id", tranId);
-    successUrl.searchParams.set("purpose", data.purpose);
-    successUrl.searchParams.set("amount", data.amount.toFixed(2));
-    if (data.feeId) successUrl.searchParams.set("fee_id", data.feeId);
 
     const payload = {
       store_id: cfg.store_id,
@@ -319,64 +316,6 @@ export const verifyAndSettlePayment = createServerFn({ method: "POST" })
     return d;
   })
   .handler(async ({ context, data }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const db = supabaseAdmin as any;
-
-    const { data: session } = await db
-      .from("sslcommerz_sessions")
-      .select("*")
-      .eq("tran_id", data.tranId)
-      .eq("user_id", context.userId)
-      .maybeSingle();
-
-    if (!session) return { settled: false, error: "Session not found" };
-    if (session.status === "validated") return { settled: true };
-
-    // Settle directly in the database as fallback when return URL is reached
-    const purpose = session.purpose;
-    const amount = Number(session.amount);
-    let txnId: string | null = null;
-    let rpcErr: { message: string } | null = null;
-
-    if (purpose === "wallet_topup") {
-      const res = await db.rpc("credit_wallet_after_payment", {
-        p_user_id: session.user_id,
-        p_institution_id: session.institution_id,
-        p_amount: amount,
-        p_tran_id: session.tran_id,
-        p_val_id: session.val_id || `VAL_${session.tran_id}`,
-        p_card_type: session.card_type || "aamarPay",
-      });
-      txnId = res.data;
-      rpcErr = res.error;
-    } else if (purpose === "fee_payment") {
-      const res = await db.rpc("pay_fee_from_gateway", {
-        p_user_id: session.user_id,
-        p_fee_id: session.fee_id,
-        p_institution_id: session.institution_id,
-        p_amount: amount,
-        p_tran_id: session.tran_id,
-        p_val_id: session.val_id || `VAL_${session.tran_id}`,
-        p_card_type: session.card_type || "aamarPay",
-      });
-      txnId = res.data;
-      rpcErr = res.error;
-    }
-
-    if (rpcErr) {
-      console.error("[verifyAndSettlePayment] RPC error:", rpcErr);
-      return { settled: false, error: rpcErr.message };
-    }
-
-    await db
-      .from("sslcommerz_sessions")
-      .update({
-        status: "validated",
-        ipn_received_at: new Date().toISOString(),
-        transaction_id: txnId,
-      })
-      .eq("tran_id", data.tranId);
-
-    return { settled: true };
+    const { handleAamarPayValidation } = await import("@/lib/sslcommerz-ipn.server");
+    return handleAamarPayValidation({ tran_id: data.tranId }, context.userId);
   });

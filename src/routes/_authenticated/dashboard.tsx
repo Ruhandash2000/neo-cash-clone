@@ -7,12 +7,14 @@ import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
-import { ProvisionerPanel } from "@/components/dashboard/provisioner-panel";
+import { MasterControlPanel } from "@/components/dashboard/master-control-panel";
 import { StaffInvitationBanner } from "@/components/dashboard/staff-invitation-banner";
 import { StudentAcademicProfileEditor } from "@/components/dashboard/student-academic-profile-editor";
 import { useNeoStore } from "@/lib/neo-cash-store";
 import { DEMO_ACCOUNTS, DEMO_ACCOUNT_PASSWORDS } from "@/lib/demo-auth";
+import { subscribeToFees, subscribeToWallet } from "@/lib/db";
 import { verifyAndSettlePayment } from "@/lib/sslcommerz.functions";
+import { verifyMoneybagPayment } from "@/lib/moneybag.functions";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   ssr: false,
@@ -21,22 +23,28 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
   ): {
     payment?: string;
     tran_id?: string;
+    transaction_id?: string;
     purpose?: string;
     amount?: string;
     fee_id?: string;
+    tab?: string;
   } => {
     const res: {
       payment?: string;
       tran_id?: string;
+      transaction_id?: string;
       purpose?: string;
       amount?: string;
       fee_id?: string;
+      tab?: string;
     } = {};
     if (search["payment"]) res.payment = String(search["payment"]);
     if (search["tran_id"]) res.tran_id = String(search["tran_id"]);
+    if (search["transaction_id"]) res.transaction_id = String(search["transaction_id"]);
     if (search["purpose"]) res.purpose = String(search["purpose"]);
     if (search["amount"]) res.amount = String(search["amount"]);
     if (search["fee_id"]) res.fee_id = String(search["fee_id"]);
+    if (search["tab"]) res.tab = String(search["tab"]);
     return res;
   },
   head: () => ({
@@ -61,94 +69,90 @@ function Dashboard() {
   const [sessionHydrationFailed, setSessionHydrationFailed] = useState(false);
   const search = useSearch({ from: "/_authenticated/dashboard" });
 
-  // Track which tran_id we've already processed so re-renders don't re-fire
+  // Track which payment return we've already processed so re-renders don't re-fire.
   const processedTranRef = useRef<string | null>(null);
+  const hydratedUserIdRef = useRef<string | null>(null);
 
   // ── Payment result: show toast + update local balance ───────────────────
   useEffect(() => {
     if (!search.payment) return;
     // Deduplicate: don't process the same tran_id twice (prevents balance doubling)
-    const key = search.tran_id ?? search.payment;
+    const key = `${search.tran_id ?? search.payment}:${search.transaction_id ?? ""}`;
     if (processedTranRef.current === key) return;
     processedTranRef.current = key;
 
+    let cancelled = false;
     const handlePaymentReturn = async () => {
       if (search.payment === "success") {
-        let paidAmount = Number(search.amount) || 0;
-        let sessionPurpose = search.purpose ?? "fee_payment";
-        let feeId: string | null = search.fee_id ?? null;
-
-        if (search.tran_id) {
+        let confirmed = false;
+        let verificationUnavailable = false;
+        let verificationError: string | undefined;
+        if (search.tran_id?.startsWith("MB_")) {
           try {
-            // Proactively trigger settlement in database if IPN was delayed
-            await verifyAndSettlePayment({ data: { tranId: search.tran_id } }).catch(() => null);
-
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const { data: session, error: sessionErr } = await (supabase as any)
-              .from("sslcommerz_sessions")
-              .select("amount, purpose, fee_id, status")
-              .eq("tran_id", search.tran_id)
-              .maybeSingle();
-
-            if (!sessionErr && session) {
-              paidAmount = Number(session.amount) || paidAmount;
-              sessionPurpose = session.purpose ?? sessionPurpose;
-              feeId = session.fee_id ?? feeId;
-            }
+            const result = await verifyMoneybagPayment({
+              data: {
+                orderId: search.tran_id,
+                ...(search.transaction_id ? { transactionId: search.transaction_id } : {}),
+              },
+            });
+            confirmed = result.settled;
+            verificationError = result.error;
           } catch {
-            /* network/table error — fall through to demo amount */
+            verificationUnavailable = true;
+          }
+
+          if (!confirmed && !verificationUnavailable && !search.transaction_id) {
+            toast.loading("Confirming payment with Moneybag...", { id: "mb-verify" });
+            for (let attempt = 0; attempt < 8 && !cancelled; attempt += 1) {
+              await new Promise((resolve) => setTimeout(resolve, 2000));
+              if (cancelled) break;
+              try {
+                const retry = await verifyMoneybagPayment({
+                  data: { orderId: search.tran_id },
+                });
+                if (retry.settled) {
+                  confirmed = true;
+                  verificationError = undefined;
+                  break;
+                }
+                verificationError = retry.error;
+              } catch {
+                verificationUnavailable = true;
+                break;
+              }
+            }
+            toast.dismiss("mb-verify");
+          }
+        } else if (search.tran_id) {
+          try {
+            const result = await verifyAndSettlePayment({ data: { tranId: search.tran_id } });
+            confirmed = result.settled;
+          } catch {
+            verificationUnavailable = true;
           }
         }
 
-        // Clarify purpose from prefix if still ambiguous
-        if (search.tran_id?.startsWith("FEE")) {
-          sessionPurpose = "fee_payment";
-        } else if (search.tran_id?.startsWith("WLT")) {
-          sessionPurpose = "wallet_topup";
-        }
+        if (cancelled) return;
 
-        // Update the local store based on what was paid
-        if (sessionPurpose === "fee_payment") {
-          // Identify fee from feeId or first unpaid fee
-          let targetFee = feeId ? store.fees.find((f) => f.id === feeId) : null;
-          if (!targetFee) {
-            targetFee = store.fees.find((f) => f.status !== "paid") ?? null;
-          }
-          const finalFeeId = targetFee?.id ?? feeId ?? (store.fees[0]?.id || "fee-r1");
-          const finalAmount =
-            paidAmount > 0
-              ? paidAmount
-              : targetFee?.approvedPartialAmount || targetFee?.amount || 5000;
-
-          // Mark fee paid in store, which automatically deducts totalDue and increments paidThisMonth
-          actions.payFee(finalFeeId, "SSLCommerz", finalAmount);
-
-          const amountStr = finalAmount > 0 ? ` · ৳${finalAmount.toLocaleString("en-BD")}` : "";
-          toast.success(`Fee payment confirmed!${amountStr} ✅`, {
-            description: search.tran_id ? `Ref: ${search.tran_id}` : undefined,
-            duration: 6000,
-          });
-        } else if (sessionPurpose === "wallet_topup") {
-          const topupAmount = paidAmount > 0 ? paidAmount : Number(search.amount) || 500;
-          actions.topUpWallet(topupAmount, "SSLCommerz");
-
-          toast.success(`Wallet top-up confirmed! · ৳${topupAmount.toLocaleString("en-BD")} ✅`, {
-            description: search.tran_id ? `Ref: ${search.tran_id}` : undefined,
+        if (confirmed) {
+          toast.success("Payment verified by the provider.", {
+            description: `Ref: ${search.tran_id}`,
             duration: 6000,
           });
         } else {
-          // Fallback if not fee payment
-          toast.success(`Payment confirmed!`, {
-            description: search.tran_id ? `Ref: ${search.tran_id}` : undefined,
-            duration: 6000,
-          });
+          toast.info(
+            verificationUnavailable
+              ? "Payment returned, but provider verification is unavailable. No balance was changed."
+              : verificationError || "Payment is not verified yet. No balance was changed.",
+            { description: search.tran_id ? `Ref: ${search.tran_id}` : undefined, duration: 7000 },
+          );
         }
 
-        // Invalidate all related React Query queries so DB data updates live on UI
+        // Provider-confirmed settlement writes the canonical data in Supabase.
         await Promise.allSettled([
-          queryClient.invalidateQueries({ queryKey: ["wallet"] }),
-          queryClient.invalidateQueries({ queryKey: ["fees"] }),
-          queryClient.invalidateQueries({ queryKey: ["transactions"] }),
+          queryClient.refetchQueries({ queryKey: ["wallet"] }),
+          queryClient.refetchQueries({ queryKey: ["fees"] }),
+          queryClient.refetchQueries({ queryKey: ["transactions"] }),
           queryClient.invalidateQueries({ queryKey: ["notifications"] }),
           queryClient.invalidateQueries({ queryKey: ["profile"] }),
         ]);
@@ -177,8 +181,19 @@ function Dashboard() {
     };
 
     void handlePaymentReturn();
+    return () => {
+      cancelled = true;
+      toast.dismiss("mb-verify");
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search.payment, search.tran_id, search.purpose, search.amount, search.fee_id]);
+  }, [
+    search.payment,
+    search.tran_id,
+    search.transaction_id,
+    search.purpose,
+    search.amount,
+    search.fee_id,
+  ]);
 
   const { user, profile } = Route.useRouteContext() as {
     user: { id: string; email?: string } | null;
@@ -204,17 +219,72 @@ function Dashboard() {
     } | null;
   };
 
+  useEffect(() => {
+    if (!user?.id) return;
+    const walletChannel = subscribeToWallet(user.id, () => {
+      void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+      void queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    });
+    const feeChannel = subscribeToFees(user.id, () => {
+      void queryClient.invalidateQueries({ queryKey: ["fees"] });
+      void queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    });
+    return () => {
+      void supabase.removeChannel(walletChannel);
+      void supabase.removeChannel(feeChannel);
+    };
+  }, [user?.id, queryClient]);
+
+  // Real-time popup toast whenever a new notification arrives for the signed-in user
+  useEffect(() => {
+    if (!user?.id) return;
+    const notifChannel = supabase
+      .channel(`user-notif-toast-${user.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${user.id}`,
+        },
+        (payload) => {
+          void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+          const row = payload.new as
+            | { title?: string; body?: string; type?: string; event_type?: string }
+            | undefined;
+          if (!row?.title) return;
+          if (row.event_type === "overdue_red_alert" || row.type === "fee_overdue") {
+            toast.error(row.title, { description: row.body, duration: 9000 });
+          } else if (row.type === "payment_success") {
+            toast.success(row.title, { description: row.body, duration: 6000 });
+          } else {
+            toast.info(row.title, { description: row.body, duration: 7000 });
+          }
+        },
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(notifChannel);
+    };
+  }, [user?.id, queryClient]);
+
   // Load the authenticated profile and resolve its display institution name.
   useEffect(() => {
     let cancelled = false;
     if (!user || !profile) {
+      hydratedUserIdRef.current = null;
       setSessionHydrated(true);
       return () => {
         cancelled = true;
       };
     }
 
-    setSessionHydrated(false);
+    if (hydratedUserIdRef.current !== profile.id) {
+      setSessionHydrated(false);
+    }
     setSessionHydrationFailed(false);
 
     const hydrateSession = async () => {
@@ -266,6 +336,7 @@ function Dashboard() {
         ...(profile.is_verified !== undefined ? { isVerified: profile.is_verified } : {}),
       });
       actions.setIsOnboarded(profile.role !== "student" || profile.admission_status === "approved");
+      hydratedUserIdRef.current = profile.id;
       setSessionHydrated(true);
     };
 
@@ -286,7 +357,10 @@ function Dashboard() {
   useEffect(() => {
     if (!user || profile?.role !== "student") return;
     if (profile.admission_status === "approved") return;
-    if (profile.admission_status === "rejected" || profile.admission_status === "changes_requested") {
+    if (
+      profile.admission_status === "rejected" ||
+      profile.admission_status === "changes_requested"
+    ) {
       return;
     }
     if (!profile.institution_id || !profile.admission_submitted_at) {
@@ -495,23 +569,45 @@ function Dashboard() {
             Institution profile unavailable
           </h1>
           <p style={{ margin: "0 0 22px", color: "#4B5563", lineHeight: 1.6 }}>
-            We could not load your account profile. Sign out and retry, or contact support.
+            We could not load your account profile right now. Click retry to reload your session, or
+            sign out if you want to switch accounts.
           </p>
-          <button
-            type="button"
-            onClick={() => void handleSignOut()}
-            style={gateDestructiveBtnStyle}
-          >
-            <LogOut size={15} />
-            Sign out
-          </button>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "10px 16px",
+                borderRadius: 10,
+                border: 0,
+                background: "var(--theme-color-900, #D35400)",
+                color: "#fff",
+                fontWeight: 600,
+                fontSize: "0.92rem",
+                cursor: "pointer",
+              }}
+            >
+              Retry loading profile
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              style={gateDestructiveBtnStyle}
+            >
+              <LogOut size={15} />
+              Sign out
+            </button>
+          </div>
         </section>
       </main>
     );
   }
 
   if (profile.role === "provisioner") {
-    return <ProvisionerPanel onSignOut={handleSignOut} />;
+    return <MasterControlPanel onSignOut={handleSignOut} />;
   }
 
   if (!["student", "admin", "head"].includes(profile.role)) {
@@ -558,9 +654,7 @@ function Dashboard() {
   if (profile.role === "student" && profile.admission_status !== "approved") {
     const needsReview =
       profile.admission_status === "rejected" || profile.admission_status === "changes_requested";
-    const hasSubmittedAdmission = Boolean(
-      profile.institution_id && profile.admission_submitted_at,
-    );
+    const hasSubmittedAdmission = Boolean(profile.institution_id && profile.admission_submitted_at);
     const canSubmitAdmission = needsReview || !hasSubmittedAdmission;
     return (
       <main
@@ -622,7 +716,9 @@ function Dashboard() {
                 ? "Application under review"
                 : "Complete student verification"}
           </h1>
-          <p style={{ margin: "0 0 24px", color: "#4B5563", fontSize: "0.94rem", lineHeight: 1.65 }}>
+          <p
+            style={{ margin: "0 0 24px", color: "#4B5563", fontSize: "0.94rem", lineHeight: 1.65 }}
+          >
             {profile.admission_status === "rejected"
               ? "Your institution did not approve this application. Review your information with the institution and submit it again."
               : hasSubmittedAdmission && profile.admission_status === "pending"
@@ -693,6 +789,7 @@ function Dashboard() {
         onStudentOnboardingComplete={handleStudentOnboardingComplete}
         onDemoAccountSwitch={handleDemoAccountSwitch}
         showDemoController={false}
+        {...(search.tab ? { initialTab: search.tab } : {})}
       />
     </>
   );

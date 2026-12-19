@@ -1,10 +1,22 @@
 /**
- * Notification Bell — uses local Neo store notifications as primary source
- * and enriches with Supabase real-time when a real userId is available.
+ * Notification Bell — Executive Notification Center
+ * Merges demo store notifications (in demo mode) with live Supabase Realtime notifications,
+ * deduplicates duplicate alerts, persists read/clear state reliably, and renders semantic icon badges.
  */
 
-import { useState, useEffect, useRef } from "react";
-import { Bell, Check, CheckCheck, X } from "lucide-react";
+import { useState, useEffect, useRef, useMemo } from "react";
+import {
+  AlertTriangle,
+  Bell,
+  Check,
+  CheckCheck,
+  CheckCircle2,
+  CreditCard,
+  Megaphone,
+  Trash2,
+  Wallet,
+  X,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useNeoStore } from "@/lib/neo-cash-store";
 import type { NotificationItem } from "@/lib/neo-cash-store";
@@ -16,14 +28,15 @@ interface SupabaseNotif {
   type: string;
   title: string;
   body: string;
-  icon: string;
-  action_url: string | null;
+  icon?: string | null;
+  action_url?: string | null;
   is_read: boolean;
   created_at: string;
 }
 
 type UnifiedNotif = {
   id: string;
+  rawId: string;
   title: string;
   body: string;
   type: string;
@@ -35,54 +48,121 @@ type UnifiedNotif = {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function timeAgo(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return "just now";
+  const diff = Math.max(0, Date.now() - ts);
   const m = Math.floor(diff / 60000);
-  if (m < 1) return "just now";
+  if (m < 1) return "Just now";
   if (m < 60) return `${m}m ago`;
   const h = Math.floor(m / 60);
   if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
+  const d = Math.floor(h / 24);
+  if (d < 7) return `${d}d ago`;
+  return new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function notifBg(type: string): string {
-  if (type === "success" || type.includes("approved") || type.includes("topup"))
-    return "rgba(4,120,87,0.08)";
-  if (
-    type === "error" ||
-    type.includes("rejected") ||
-    type.includes("overdue") ||
-    type.includes("red_alert") ||
-    type.includes("failed")
-  )
-    return "rgba(220,38,38,0.1)";
-  if (type === "warning" || type.includes("pending") || type.includes("reminder"))
-    return "rgba(217,119,6,0.08)";
-  return "rgba(211,84,0,0.06)";
+function cleanNotifTitle(raw: string): string {
+  // Remove noisy raw emojis so our crisp Lucide semantic icon badges carry the visual weight
+  return raw
+    .replace(/\p{Extended_Pictographic}/gu, "")
+    .replace(/\uFE0F/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 
-function notifDot(type: string): string {
-  if (type === "success" || type.includes("approved")) return "#047857";
-  if (
-    type === "error" ||
-    type.includes("rejected") ||
-    type.includes("overdue") ||
-    type.includes("red_alert") ||
-    type.includes("failed")
-  )
-    return "#DC2626";
-  if (type === "warning" || type.includes("pending") || type.includes("reminder")) return "#D97706";
-  return "var(--theme-color-900)";
+function getNotifVisual(type: string, title: string) {
+  const t = `${type} ${title}`.toLowerCase();
+  if (t.includes("overdue") || t.includes("red_alert") || t.includes("rejected") || t.includes("failed") || t.includes("error")) {
+    return {
+      kind: "danger" as const,
+      bg: "rgba(220, 38, 38, 0.1)",
+      unreadBg: "rgba(220, 38, 38, 0.05)",
+      color: "#B91C1C",
+      border: "rgba(220, 38, 38, 0.25)",
+      Icon: AlertTriangle,
+    };
+  }
+  if (t.includes("top-up") || t.includes("topup") || t.includes("wallet")) {
+    return {
+      kind: "wallet" as const,
+      bg: "rgba(16, 185, 129, 0.12)",
+      unreadBg: "rgba(16, 185, 129, 0.05)",
+      color: "#047857",
+      border: "rgba(16, 185, 129, 0.25)",
+      Icon: Wallet,
+    };
+  }
+  if (t.includes("success") || t.includes("approved") || t.includes("paid") || t.includes("payment_success")) {
+    return {
+      kind: "success" as const,
+      bg: "rgba(16, 185, 129, 0.12)",
+      unreadBg: "rgba(16, 185, 129, 0.05)",
+      color: "#047857",
+      border: "rgba(16, 185, 129, 0.25)",
+      Icon: CheckCircle2,
+    };
+  }
+  if (t.includes("fee") || t.includes("partial") || t.includes("reminder") || t.includes("warning")) {
+    return {
+      kind: "fee" as const,
+      bg: "rgba(217, 119, 6, 0.12)",
+      unreadBg: "rgba(217, 119, 6, 0.05)",
+      color: "#B45309",
+      border: "rgba(217, 119, 6, 0.25)",
+      Icon: CreditCard,
+    };
+  }
+  if (t.includes("announcement") || t.includes("alert") || t.includes("notice")) {
+    return {
+      kind: "notice" as const,
+      bg: "rgba(37, 99, 235, 0.1)",
+      unreadBg: "rgba(37, 99, 235, 0.04)",
+      color: "#1D4ED8",
+      border: "rgba(37, 99, 235, 0.22)",
+      Icon: Megaphone,
+    };
+  }
+  return {
+    kind: "default" as const,
+    bg: "var(--theme-transparent, rgba(211, 84, 0, 0.1))",
+    unreadBg: "rgba(211, 84, 0, 0.04)",
+    color: "var(--theme-color-900, #D35400)",
+    border: "rgba(211, 84, 0, 0.22)",
+    Icon: Bell,
+  };
 }
 
-// Map local NotificationItem → UnifiedNotif
+function deduplicateNotifs(list: UnifiedNotif[]): UnifiedNotif[] {
+  const seenIds = new Set<string>();
+  const seenFingerprints = new Map<string, number>();
+  const result: UnifiedNotif[] = [];
+
+  for (const item of list) {
+    if (seenIds.has(item.id)) continue;
+    seenIds.add(item.id);
+
+    // Collapse identical title+body duplicates fired within 90 seconds (e.g. webhook + return double-fire)
+    const fp = `${cleanNotifTitle(item.title).toLowerCase()}|${item.body.trim().toLowerCase()}`;
+    const ts = new Date(item.created_at).getTime() || 0;
+    const prevTs = seenFingerprints.get(fp);
+    if (prevTs !== undefined && Math.abs(prevTs - ts) < 90_000) {
+      continue;
+    }
+    seenFingerprints.set(fp, ts);
+    result.push(item);
+  }
+  return result;
+}
+
 function fromLocal(n: NotificationItem): UnifiedNotif {
   return {
     id: n.id,
+    rawId: n.id,
     title: n.title,
     body: n.message,
     type: n.type,
     is_read: n.read,
-    created_at: new Date().toISOString(), // local items don't have ISO stamp
+    created_at: new Date().toISOString(),
     source: "local",
   };
 }
@@ -96,32 +176,52 @@ interface Props {
 export function NotificationBell({ userId }: Props) {
   const [store, actions] = useNeoStore();
   const [supabaseNotifs, setSupabaseNotifs] = useState<SupabaseNotif[]>([]);
+  const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => new Set());
+  const [filterTab, setFilterTab] = useState<"all" | "unread">("all");
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const dropRef = useRef<HTMLDivElement>(null);
 
-  // Merge — only show local if in demo mode or no real userId
   const isDemoMode = store.currentSessionUser?.id.startsWith("demo");
-  const localNotifs: UnifiedNotif[] =
-    isDemoMode || !userId ? (store.notifications ?? []).map(fromLocal) : [];
 
-  const supabaseUnified: UnifiedNotif[] = supabaseNotifs.map((n) => ({
-    id: `sb-${n.id}`,
-    title: n.title,
-    body: n.body,
-    type: n.type,
-    is_read: n.is_read,
-    created_at: n.created_at,
-    source: "supabase",
-  }));
+  const all = useMemo(() => {
+    const localNotifs: UnifiedNotif[] =
+      isDemoMode || !userId ? (store.notifications ?? []).map(fromLocal) : [];
 
-  const all: UnifiedNotif[] = [...localNotifs, ...supabaseUnified].slice(0, 40);
+    const supabaseUnified: UnifiedNotif[] = supabaseNotifs.map((n) => ({
+      id: `sb-${n.id}`,
+      rawId: n.id,
+      title: n.title,
+      body: n.body,
+      type: n.type,
+      is_read: n.is_read,
+      created_at: n.created_at,
+      source: "supabase",
+    }));
 
-  const unreadCount = all.filter((n) => !n.is_read).length;
+    return deduplicateNotifs([...localNotifs, ...supabaseUnified])
+      .filter((n) => !dismissedIds.has(n.id))
+      .slice(0, 40);
+  }, [isDemoMode, userId, store.notifications, supabaseNotifs, dismissedIds]);
 
-  // ── Fetch from Supabase if real userId ─────────────────────────────────────
+  const unreadCount = useMemo(() => all.filter((n) => !n.is_read).length, [all]);
+  const readCount = all.length - unreadCount;
+  const visibleList = useMemo(
+    () => (filterTab === "unread" ? all.filter((n) => !n.is_read) : all),
+    [all, filterTab],
+  );
+
+  // ── Fetch & live Realtime sync (clears immediately on userId switch!) ──────
   useEffect(() => {
-    if (!userId) return;
+    // Always reset state when switching accounts or logging out
+    setSupabaseNotifs([]);
+    setDismissedIds(new Set());
+    if (!userId || isDemoMode) {
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
     setLoading(true);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (supabase as any)
@@ -129,13 +229,16 @@ export function NotificationBell({ userId }: Props) {
       .select("*")
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
-      .limit(30)
+      .limit(35)
       .then(({ data }: { data: SupabaseNotif[] | null }) => {
-        if (data) setSupabaseNotifs(data);
+        if (cancelled) return;
+        setSupabaseNotifs(data ?? []);
         setLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
       });
 
-    // Real-time subscription
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const channel = (supabase as any)
       .channel(`notif-bell-${userId}`)
@@ -148,35 +251,73 @@ export function NotificationBell({ userId }: Props) {
           filter: `user_id=eq.${userId}`,
         },
         (payload: { new: SupabaseNotif }) => {
-          setSupabaseNotifs((prev) => [payload.new, ...prev.slice(0, 29)]);
+          setSupabaseNotifs((prev) => {
+            if (prev.some((x) => x.id === payload.new.id)) return prev;
+            return [payload.new, ...prev.slice(0, 34)];
+          });
           if (
             "Notification" in window &&
             window.Notification.permission === "granted" &&
             document.hidden
           ) {
-            new window.Notification(payload.new.title, {
+            new window.Notification(cleanNotifTitle(payload.new.title), {
               body: payload.new.body,
               icon: "/favicon.ico",
             });
           }
         },
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${userId}`,
+        },
+        (payload: { new: SupabaseNotif }) => {
+          setSupabaseNotifs((prev) =>
+            prev.map((x) => (x.id === payload.new.id ? { ...x, ...payload.new } : x)),
+          );
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${userId}`,
+        },
+        (payload: { old: { id?: string } }) => {
+          if (!payload.old?.id) return;
+          setSupabaseNotifs((prev) => prev.filter((x) => x.id !== payload.old.id));
+        },
+      )
       .subscribe();
 
     return () => {
+      cancelled = true;
       void (supabase as unknown as { removeChannel: (c: unknown) => void }).removeChannel(channel);
     };
-  }, [userId]);
+  }, [userId, isDemoMode]);
 
-  // ── Close on outside click ─────────────────────────────────────────────────
+  // ── Close on outside click or Escape ───────────────────────────────────────
   useEffect(() => {
-    const handler = (e: MouseEvent) => {
+    const onMouseDown = (e: MouseEvent) => {
       if (dropRef.current && !dropRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
     };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   const handleOpen = () => {
@@ -186,32 +327,72 @@ export function NotificationBell({ userId }: Props) {
     }
   };
 
-  // Mark local notifications as read
-  const markAllRead = () => {
+  // Persist mark-all-read reliably (RPC + direct RLS table fallback)
+  const markAllRead = async () => {
     actions.markAllNotificationsRead?.();
-    // Also mark supabase ones
-    if (userId) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      void (supabase as any).rpc("mark_notifications_read", { p_notification_ids: null });
-    }
     setSupabaseNotifs((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    if (userId && !isDemoMode) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const db = supabase as any;
+      const { error: rpcErr } = await db.rpc("mark_notifications_read", {
+        p_notification_ids: null,
+      });
+      if (rpcErr) {
+        await db
+          .from("notifications")
+          .update({ is_read: true })
+          .eq("user_id", userId)
+          .eq("is_read", false);
+      }
+    }
   };
 
-  const markOneRead = (notif: UnifiedNotif) => {
+  const markOneRead = async (notif: UnifiedNotif) => {
+    if (notif.is_read) return;
     if (notif.source === "local") {
       actions.markNotificationRead?.(notif.id);
-    } else {
-      const realId = notif.id.replace("sb-", "");
+      return;
+    }
+    const realId = notif.rawId;
+    setSupabaseNotifs((prev) => prev.map((n) => (n.id === realId ? { ...n, is_read: true } : n)));
+    if (userId && !isDemoMode) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      void (supabase as any).rpc("mark_notifications_read", { p_notification_ids: [realId] });
-      setSupabaseNotifs((prev) => prev.map((n) => (n.id === realId ? { ...n, is_read: true } : n)));
+      const db = supabase as any;
+      const { error: rpcErr } = await db.rpc("mark_notifications_read", {
+        p_notification_ids: [realId],
+      });
+      if (rpcErr) {
+        await db.from("notifications").update({ is_read: true }).eq("id", realId).eq("user_id", userId);
+      }
+    }
+  };
+
+  const clearReadNotifs = async () => {
+    const readItems = all.filter((n) => n.is_read);
+    if (readItems.length === 0) return;
+
+    setDismissedIds((prev) => {
+      const next = new Set(prev);
+      for (const r of readItems) next.add(r.id);
+      return next;
+    });
+    setSupabaseNotifs((prev) => prev.filter((n) => !n.is_read));
+
+    if (userId && !isDemoMode) {
+      // Best-effort DB cleanup of read rows for this user
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (supabase as any)
+        .from("notifications")
+        .delete()
+        .eq("user_id", userId)
+        .eq("is_read", true);
     }
   };
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <div ref={dropRef} style={{ position: "relative" }}>
-      {/* Bell button */}
+      {/* Bell trigger */}
       <button
         type="button"
         onClick={handleOpen}
@@ -220,36 +401,37 @@ export function NotificationBell({ userId }: Props) {
           width: 38,
           height: 38,
           borderRadius: "10px",
-          border: "none",
-          background: open ? "rgba(211,84,0,0.12)" : "rgba(196,154,108,0.1)",
+          border: open ? "1px solid var(--theme-color-500, rgba(211,84,0,0.35))" : "1px solid transparent",
+          background: open ? "var(--theme-transparent, rgba(211,84,0,0.12))" : "rgba(196,154,108,0.1)",
           cursor: "pointer",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          transition: "all 0.15s",
+          transition: "all 0.15s ease",
         }}
         aria-label={`Notifications (${unreadCount} unread)`}
       >
-        <Bell size={18} style={{ color: open ? "var(--theme-color-900)" : "#66564A" }} />
+        <Bell size={18} style={{ color: open ? "var(--theme-color-900, #D35400)" : "#66564A" }} />
         {unreadCount > 0 && (
           <span
             style={{
               position: "absolute",
-              top: 4,
-              right: 4,
-              minWidth: 16,
-              height: 16,
-              borderRadius: "8px",
-              background: "var(--theme-color-900)",
+              top: 3,
+              right: 3,
+              minWidth: 17,
+              height: 17,
+              borderRadius: "999px",
+              background: "var(--theme-color-900, #D35400)",
               color: "#fff",
-              fontSize: "0.58rem",
+              fontSize: "0.6rem",
               fontWeight: 800,
+              fontVariantNumeric: "tabular-nums",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              padding: "0 3px",
-              border: "1.5px solid #fff",
-              animation: "notifPulse 2s ease infinite",
+              padding: "0 4px",
+              border: "2px solid #fff",
+              animation: "notifPulse 2.4s ease infinite",
             }}
           >
             {unreadCount > 99 ? "99+" : unreadCount}
@@ -257,242 +439,387 @@ export function NotificationBell({ userId }: Props) {
         )}
       </button>
 
-      {/* Dropdown */}
+      {/* Executive Notification Center Popover */}
       {open && (
         <div
+          role="dialog"
+          aria-label="Notifications"
           style={{
             position: "absolute",
-            top: "calc(100% + 8px)",
+            top: "calc(100% + 10px)",
             right: 0,
-            width: "340px",
-            maxHeight: "480px",
-            background: "#FFFFFF",
-            borderRadius: "16px",
-            border: "1px solid rgba(0,0,0,0.08)",
-            boxShadow: "0 8px 32px rgba(0,0,0,0.12)",
+            width: "min(388px, calc(100vw - 24px))",
+            maxHeight: "520px",
+            background: "var(--ms-surface, #FFFFFF)",
+            borderRadius: "18px",
+            border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.28))",
+            boxShadow: "0 18px 48px -12px rgba(24, 18, 14, 0.22), 0 4px 12px rgba(24, 18, 14, 0.06)",
             zIndex: 9999,
             display: "flex",
             flexDirection: "column",
             overflow: "hidden",
-            animation: "notifSlideIn 0.18s ease",
+            animation: "notifSlideIn 0.16s cubic-bezier(0.16, 1, 0.3, 1)",
           }}
         >
           {/* Header */}
           <div
             style={{
-              padding: "14px 16px 10px",
-              borderBottom: "1px solid rgba(0,0,0,0.06)",
+              padding: "14px 16px 12px",
+              borderBottom: "1px solid var(--ms-border, rgba(196, 154, 108, 0.2))",
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
+              gap: "10px",
               flexShrink: 0,
             }}
           >
-            <div>
-              <span style={{ fontWeight: 800, fontSize: "0.95rem", color: "#1C140E" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <span
+                style={{
+                  fontWeight: 800,
+                  fontSize: "0.96rem",
+                  color: "var(--ms-text-main, #1C140E)",
+                  letterSpacing: "-0.01em",
+                }}
+              >
                 Notifications
               </span>
               {unreadCount > 0 && (
                 <span
                   style={{
-                    marginLeft: "8px",
-                    background: "var(--theme-color-900)",
+                    background: "var(--theme-color-900, #D35400)",
                     color: "#fff",
                     borderRadius: "999px",
-                    padding: "1px 7px",
-                    fontSize: "0.65rem",
-                    fontWeight: 700,
+                    padding: "2px 8px",
+                    fontSize: "0.68rem",
+                    fontWeight: 800,
+                    fontVariantNumeric: "tabular-nums",
                   }}
                 >
                   {unreadCount} new
                 </span>
               )}
             </div>
-            <div style={{ display: "flex", gap: "4px" }}>
+
+            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
               {unreadCount > 0 && (
                 <button
                   type="button"
-                  onClick={markAllRead}
-                  title="Mark all as read"
+                  onClick={() => void markAllRead()}
                   style={{
-                    background: "none",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    background: "var(--theme-transparent, rgba(211, 84, 0, 0.08))",
+                    color: "var(--theme-color-900, #D35400)",
                     border: "none",
                     cursor: "pointer",
-                    padding: "4px",
-                    borderRadius: "6px",
-                    color: "#9CA3AF",
+                    padding: "5px 9px",
+                    borderRadius: "8px",
+                    fontSize: "0.72rem",
+                    fontWeight: 700,
                   }}
                 >
-                  <CheckCheck size={16} />
+                  <CheckCheck size={13} /> Mark all read
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                title="Close"
+                aria-label="Close notifications"
                 style={{
-                  background: "none",
+                  width: 28,
+                  height: 28,
+                  borderRadius: "50%",
+                  background: "rgba(120, 113, 108, 0.08)",
                   border: "none",
                   cursor: "pointer",
-                  padding: "4px",
-                  borderRadius: "6px",
-                  color: "#9CA3AF",
+                  display: "grid",
+                  placeItems: "center",
+                  color: "var(--ms-text-muted, #66564A)",
                 }}
               >
-                <X size={16} />
+                <X size={14} />
               </button>
             </div>
           </div>
 
-          {/* List */}
-          <div style={{ overflowY: "auto", flex: 1 }}>
+          {/* Segmented Filter Tabs */}
+          <div
+            style={{
+              padding: "8px 14px",
+              borderBottom: "1px solid var(--ms-border, rgba(196, 154, 108, 0.16))",
+              background: "var(--ms-bg-subtle, rgba(196, 154, 108, 0.05))",
+              display: "flex",
+              gap: "6px",
+              flexShrink: 0,
+            }}
+          >
+            {(
+              [
+                { id: "all", label: "All", count: all.length },
+                { id: "unread", label: "Unread", count: unreadCount },
+              ] as const
+            ).map((tab) => {
+              const active = filterTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilterTab(tab.id)}
+                  style={{
+                    padding: "4px 11px",
+                    borderRadius: "999px",
+                    border: active
+                      ? "1px solid var(--theme-color-500, rgba(211, 84, 0, 0.32))"
+                      : "1px solid transparent",
+                    background: active ? "var(--ms-surface, #FFFFFF)" : "transparent",
+                    color: active
+                      ? "var(--theme-color-900, #D35400)"
+                      : "var(--ms-text-muted, #66564A)",
+                    fontSize: "0.75rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    boxShadow: active ? "0 1px 2px rgba(0,0,0,0.05)" : "none",
+                  }}
+                >
+                  {tab.label}
+                  <span
+                    style={{
+                      fontSize: "0.68rem",
+                      opacity: 0.8,
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Scrollable List */}
+          <div className="neo-notif-scroll" style={{ overflowY: "auto", flex: 1 }}>
             {loading && all.length === 0 ? (
               <div
                 style={{
-                  padding: "32px 16px",
+                  padding: "36px 16px",
                   textAlign: "center",
-                  color: "#9CA3AF",
-                  fontSize: "0.85rem",
+                  color: "var(--ms-text-muted, #8C7A6A)",
+                  fontSize: "0.84rem",
                 }}
               >
-                Loading…
+                Loading notifications…
               </div>
-            ) : all.length === 0 ? (
-              <div style={{ padding: "40px 16px", textAlign: "center" }}>
-                <Bell
-                  size={28}
-                  style={{ color: "#E5E7EB", margin: "0 auto 10px", display: "block" }}
-                />
-                <p style={{ margin: 0, color: "#9CA3AF", fontSize: "0.85rem" }}>
-                  No notifications yet
+            ) : visibleList.length === 0 ? (
+              <div
+                style={{
+                  padding: "42px 20px",
+                  textAlign: "center",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: "8px",
+                }}
+              >
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: "50%",
+                    display: "grid",
+                    placeItems: "center",
+                    background: "rgba(16, 185, 129, 0.1)",
+                    color: "#047857",
+                  }}
+                >
+                  <CheckCircle2 size={20} />
+                </div>
+                <div
+                  style={{
+                    fontWeight: 700,
+                    fontSize: "0.88rem",
+                    color: "var(--ms-text-main, #241A14)",
+                  }}
+                >
+                  {filterTab === "unread" ? "All caught up!" : "No notifications yet"}
+                </div>
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: "0.76rem",
+                    color: "var(--ms-text-muted, #8C7A6A)",
+                    maxWidth: "240px",
+                  }}
+                >
+                  {filterTab === "unread"
+                    ? "You have read all your recent alerts."
+                    : "Payment receipts, fee updates, and campus alerts will show up here."}
                 </p>
               </div>
             ) : (
-              all.map((n) => {
+              visibleList.map((n) => {
+                const visual = getNotifVisual(n.type, n.title);
+                const IconComp = visual.Icon;
+                const displayTitle = cleanNotifTitle(n.title) || n.title;
                 const isRedAlert =
                   n.type.includes("overdue") || n.type.includes("red_alert");
+
                 return (
-                <div
-                  key={n.id}
-                  onClick={() => markOneRead(n)}
-                  style={{
-                    padding: "12px 16px",
-                    background: n.is_read ? "transparent" : notifBg(n.type),
-                    borderBottom: "1px solid rgba(0,0,0,0.04)",
-                    borderLeft: isRedAlert ? "3px solid #DC2626" : "3px solid transparent",
-                    cursor: "pointer",
-                    display: "flex",
-                    gap: "10px",
-                    alignItems: "flex-start",
-                    transition: "background 0.15s",
-                  }}
-                  onMouseEnter={(e) => {
-                    (e.currentTarget as HTMLDivElement).style.background = "rgba(0,0,0,0.03)";
-                  }}
-                  onMouseLeave={(e) => {
-                    (e.currentTarget as HTMLDivElement).style.background = n.is_read
-                      ? "transparent"
-                      : notifBg(n.type);
-                  }}
-                >
-                  {/* Dot */}
                   <div
+                    key={n.id}
+                    className="neo-notif-item"
+                    onClick={() => void markOneRead(n)}
                     style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: "50%",
-                      background: n.is_read ? "#E5E7EB" : notifDot(n.type),
-                      flexShrink: 0,
-                      marginTop: 5,
-                      boxShadow: n.is_read ? "none" : `0 0 6px ${notifDot(n.type)}88`,
+                      padding: "13px 16px",
+                      background: n.is_read ? "transparent" : visual.unreadBg,
+                      borderBottom: "1px solid var(--ms-border, rgba(196, 154, 108, 0.14))",
+                      borderLeft: isRedAlert
+                        ? "3px solid #DC2626"
+                        : n.is_read
+                          ? "3px solid transparent"
+                          : `3px solid ${visual.color}`,
+                      cursor: n.is_read ? "default" : "pointer",
+                      display: "flex",
+                      gap: "12px",
+                      alignItems: "flex-start",
                     }}
-                  />
-                  <div style={{ flex: 1, minWidth: 0 }}>
+                  >
+                    {/* Semantic Icon Badge */}
                     <div
                       style={{
-                        fontWeight: n.is_read ? 500 : 700,
-                        fontSize: "0.84rem",
-                        color: "#1C140E",
-                        marginBottom: "2px",
-                        display: "flex",
-                        gap: "6px",
-                        alignItems: "center",
+                        width: 36,
+                        height: 36,
+                        borderRadius: 11,
+                        flexShrink: 0,
+                        display: "grid",
+                        placeItems: "center",
+                        background: visual.bg,
+                        color: visual.color,
+                        border: `1px solid ${visual.border}`,
+                        marginTop: 1,
                       }}
                     >
-                      <span style={{ color: isRedAlert ? "#B91C1C" : undefined }}>
-                        {n.title}
-                      </span>
-                      {isRedAlert && (
-                        <span
+                      <IconComp size={16} />
+                    </div>
+
+                    {/* Text Content */}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                          marginBottom: "2px",
+                        }}
+                      >
+                        <div
                           style={{
-                            background: "rgba(220,38,38,0.14)",
-                            color: "#B91C1C",
-                            border: "1px solid rgba(220,38,38,0.28)",
-                            padding: "1px 5px",
-                            borderRadius: "4px",
-                            fontSize: "0.6rem",
-                            fontWeight: 800,
-                            textTransform: "uppercase",
-                            flexShrink: 0,
+                            fontWeight: n.is_read ? 600 : 800,
+                            fontSize: "0.84rem",
+                            color: isRedAlert ? "#B91C1C" : "var(--ms-text-main, #1C140E)",
+                            lineHeight: 1.3,
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            flexWrap: "wrap",
                           }}
                         >
-                          Red Alert
-                        </span>
-                      )}
-                      {n.source === "local" && (
+                          <span>{displayTitle}</span>
+                          {isRedAlert && (
+                            <span
+                              style={{
+                                background: "rgba(220, 38, 38, 0.14)",
+                                color: "#B91C1C",
+                                padding: "1px 6px",
+                                borderRadius: "999px",
+                                fontSize: "0.62rem",
+                                fontWeight: 800,
+                                textTransform: "uppercase",
+                              }}
+                            >
+                              Urgent
+                            </span>
+                          )}
+                        </div>
+
+                        {!n.is_read && (
+                          <span
+                            title="Unread"
+                            style={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: "50%",
+                              background: visual.color,
+                              flexShrink: 0,
+                            }}
+                          />
+                        )}
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: "0.78rem",
+                          color: "var(--ms-text-muted, #574A40)",
+                          lineHeight: 1.45,
+                          display: "-webkit-box",
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: "vertical",
+                          overflow: "hidden",
+                        }}
+                      >
+                        {n.body}
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          marginTop: "6px",
+                        }}
+                      >
                         <span
                           style={{
-                            background: "#F3F4F6",
-                            color: "#6B7280",
-                            padding: "1px 4px",
-                            borderRadius: "4px",
-                            fontSize: "0.6rem",
+                            fontSize: "0.7rem",
                             fontWeight: 600,
-                            textTransform: "uppercase",
+                            color: "var(--ms-text-dim, #9A8B7E)",
                           }}
                         >
-                          Demo
+                          {timeAgo(n.created_at)}
                         </span>
-                      )}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "0.76rem",
-                        color: "#6B7280",
-                        lineHeight: 1.45,
-                        display: "-webkit-box",
-                        WebkitLineClamp: 2,
-                        WebkitBoxOrient: "vertical",
-                        overflow: "hidden",
-                      }}
-                    >
-                      {n.body}
-                    </div>
-                    <div style={{ fontSize: "0.68rem", color: "#9CA3AF", marginTop: "4px" }}>
-                      {timeAgo(n.created_at)}
+
+                        {!n.is_read && (
+                          <button
+                            type="button"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              void markOneRead(n);
+                            }}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "3px",
+                              background: "transparent",
+                              border: "none",
+                              cursor: "pointer",
+                              padding: "2px 6px",
+                              borderRadius: "6px",
+                              fontSize: "0.7rem",
+                              fontWeight: 700,
+                              color: visual.color,
+                            }}
+                          >
+                            <Check size={12} /> Mark read
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
-                  {!n.is_read && (
-                    <button
-                      type="button"
-                      onClick={(ev) => {
-                        ev.stopPropagation();
-                        markOneRead(n);
-                      }}
-                      title="Mark read"
-                      style={{
-                        background: "none",
-                        border: "none",
-                        cursor: "pointer",
-                        padding: "2px",
-                        color: "#9CA3AF",
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Check size={14} />
-                    </button>
-                  )}
-                </div>
                 );
               })
             )}
@@ -503,22 +830,65 @@ export function NotificationBell({ userId }: Props) {
             <div
               style={{
                 padding: "10px 16px",
-                borderTop: "1px solid rgba(0,0,0,0.06)",
-                textAlign: "center",
+                borderTop: "1px solid var(--ms-border, rgba(196, 154, 108, 0.2))",
+                background: "var(--ms-bg-subtle, rgba(196, 154, 108, 0.04))",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
                 flexShrink: 0,
               }}
             >
-              <span style={{ fontSize: "0.75rem", color: "#9CA3AF" }}>
-                {all.length} notification{all.length !== 1 ? "s" : ""}
+              <span
+                style={{
+                  fontSize: "0.74rem",
+                  fontWeight: 600,
+                  color: "var(--ms-text-muted, #8C7A6A)",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {visibleList.length} of {all.length} notification{all.length !== 1 ? "s" : ""}
               </span>
+              {readCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void clearReadNotifs()}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    background: "none",
+                    border: "none",
+                    cursor: "pointer",
+                    fontSize: "0.73rem",
+                    fontWeight: 700,
+                    color: "var(--ms-text-muted, #66564A)",
+                    padding: "3px 6px",
+                    borderRadius: "6px",
+                  }}
+                >
+                  <Trash2 size={12} /> Clear read ({readCount})
+                </button>
+              )}
             </div>
           )}
         </div>
       )}
 
       <style>{`
-        @keyframes notifSlideIn { from{opacity:0;transform:translateY(-8px)} to{opacity:1;transform:translateY(0)} }
-        @keyframes notifPulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.15)} }
+        @keyframes notifSlideIn {
+          from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes notifPulse {
+          0%, 100% { transform: scale(1); }
+          50% { transform: scale(1.1); }
+        }
+        .neo-notif-item { transition: background 120ms ease; }
+        .neo-notif-item:hover { background: rgba(196, 154, 108, 0.09) !important; }
+        .neo-notif-scroll { scrollbar-width: thin; scrollbar-color: rgba(154, 139, 126, 0.35) transparent; }
+        .neo-notif-scroll::-webkit-scrollbar { width: 5px; }
+        .neo-notif-scroll::-webkit-scrollbar-track { background: transparent; }
+        .neo-notif-scroll::-webkit-scrollbar-thumb { background: rgba(154, 139, 126, 0.35); border-radius: 999px; }
       `}</style>
     </div>
   );

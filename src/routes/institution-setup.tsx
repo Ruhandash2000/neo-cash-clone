@@ -258,16 +258,13 @@ function InstitutionSetupPage() {
         setInstitutionsError("We couldn't load the institution list. Check your connection and retry.");
         setInstitutions([]);
       } else {
-        const catalogIds = new Set(BD_INSTITUTIONS.map((institution) => institution.id));
         setInstitutions(
-          (data ?? [])
-            .filter((institution) => catalogIds.has(institution.id))
-            .map((institution) => ({
-              id: institution.id,
-              name: institution.name,
-              location: institution.location ?? "",
-              type: institution.type,
-            })),
+          (data ?? []).map((institution) => ({
+            id: institution.id,
+            name: institution.name,
+            location: institution.location ?? "Bangladesh",
+            type: institution.type,
+          })),
         );
       }
       setInstitutionsLoading(false);
@@ -388,13 +385,16 @@ function InstitutionSetupPage() {
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
-  const filteredSchools = institutions.filter(
+  const normalizedSchoolQuery = schoolQuery.trim().toLowerCase();
+  const matchingSchools = institutions.filter(
     (s) =>
-      schoolQuery.trim() === "" ||
-      s.name.toLowerCase().includes(schoolQuery.toLowerCase()) ||
-      s.location.toLowerCase().includes(schoolQuery.toLowerCase()) ||
-      s.type.toLowerCase().includes(schoolQuery.toLowerCase()),
-  ).slice(0, 20);
+      normalizedSchoolQuery === "" ||
+      s.name.toLowerCase().includes(normalizedSchoolQuery) ||
+      s.id.toLowerCase().includes(normalizedSchoolQuery) ||
+      s.location.toLowerCase().includes(normalizedSchoolQuery) ||
+      s.type.toLowerCase().includes(normalizedSchoolQuery),
+  );
+  const filteredSchools = matchingSchools.slice(0, 60);
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -799,7 +799,7 @@ function InstitutionSetupPage() {
                           </button>
                         </div>
                       )}
-                      {schoolOpen && schoolQuery.length > 0 && (
+                      {schoolOpen && !institutionsLoading && !institutionsError && (
                         <div
                           style={{
                             position: "absolute",
@@ -811,10 +811,27 @@ function InstitutionSetupPage() {
                             borderRadius: "8px",
                             zIndex: 50,
                             boxShadow: "0 8px 24px rgba(0,0,0,0.12)",
-                            maxHeight: "280px",
+                            maxHeight: "300px",
                             overflowY: "auto",
                           }}
                         >
+                          <div
+                            style={{
+                              padding: "8px 14px",
+                              fontSize: "0.74rem",
+                              fontWeight: 600,
+                              color: "#6B7280",
+                              background: "#F9FAFB",
+                              borderBottom: "1px solid #F3F4F6",
+                              position: "sticky",
+                              top: 0,
+                            }}
+                          >
+                            {matchingSchools.length} institution{matchingSchools.length === 1 ? "" : "s"} available
+                            {matchingSchools.length > filteredSchools.length
+                              ? ` (showing first ${filteredSchools.length} — type to filter)`
+                              : ""}
+                          </div>
                           {filteredSchools.length === 0 ? (
                             <div
                               style={{
@@ -838,13 +855,36 @@ function InstitutionSetupPage() {
                                 }}
                               >
                                 <div
-                                  style={{ fontWeight: 500, fontSize: "0.9rem", color: "#111827" }}
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    gap: "8px",
+                                  }}
                                 >
-                                  {s.name}
+                                  <span
+                                    style={{ fontWeight: 600, fontSize: "0.88rem", color: "#111827" }}
+                                  >
+                                    {s.name}
+                                  </span>
+                                  <span
+                                    style={{
+                                      fontSize: "0.68rem",
+                                      fontWeight: 700,
+                                      padding: "2px 7px",
+                                      borderRadius: "999px",
+                                      background: "rgba(211, 84, 0, 0.1)",
+                                      color: PURPLE,
+                                      whiteSpace: "nowrap",
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    {s.type}
+                                  </span>
                                 </div>
                                 <div
                                   style={{
-                                    fontSize: "0.77rem",
+                                    fontSize: "0.76rem",
                                     color: "#6B7280",
                                     marginTop: "2px",
                                   }}

@@ -6,77 +6,48 @@
  */
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { extractPaymentReturnIds } from "@/lib/moneybag-callbacks";
 
 function PaymentSuccessPage() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const tranId = params.get("tran_id") ?? params.get("mer_txnid") ?? "";
-    const purpose =
-      params.get("opt_c") ||
-      params.get("value_c") ||
-      params.get("purpose") ||
-      (tranId.startsWith("WLT") ? "wallet_topup" : "fee_payment");
-    const amount =
-      params.get("amount") || params.get("amount_original") || params.get("currency_amount") || "";
-    const feeId = params.get("opt_d") || params.get("value_d") || params.get("fee_id") || "";
+    const { orderId: tranId, transactionId } = extractPaymentReturnIds({}, window.location.href);
 
     const searchParams = new URLSearchParams();
     searchParams.set("payment", "success");
     if (tranId) searchParams.set("tran_id", tranId);
-    if (purpose) searchParams.set("purpose", purpose);
-    if (amount) searchParams.set("amount", amount);
-    if (feeId) searchParams.set("fee_id", feeId);
+    if (transactionId) searchParams.set("transaction_id", transactionId);
 
     const returnUrl = `/dashboard?${searchParams.toString()}`;
 
     const searchObj: {
       payment: string;
       tran_id?: string;
-      purpose?: string;
-      amount?: string;
-      fee_id?: string;
+      transaction_id?: string;
     } = { payment: "success" };
     if (tranId) searchObj.tran_id = tranId;
-    if (purpose) searchObj.purpose = purpose;
-    if (amount) searchObj.amount = amount;
-    if (feeId) searchObj.fee_id = feeId;
+    if (transactionId) searchObj.transaction_id = transactionId;
 
-    const timer = setTimeout(() => {
-      try {
-        void navigate({
-          to: "/dashboard",
-          search: searchObj,
-          replace: true,
-        });
-      } catch {
-        window.location.href = returnUrl;
-      }
-    }, 400);
-
-    return () => clearTimeout(timer);
+    try {
+      void navigate({
+        to: "/dashboard",
+        search: searchObj,
+        replace: true,
+      });
+    } catch {
+      window.location.replace(returnUrl);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleManualReturn = () => {
-    const params = new URLSearchParams(window.location.search);
-    const tranId = params.get("tran_id") ?? params.get("mer_txnid") ?? "";
-    const purpose =
-      params.get("opt_c") ||
-      params.get("value_c") ||
-      params.get("purpose") ||
-      (tranId.startsWith("WLT") ? "wallet_topup" : "fee_payment");
-    const amount =
-      params.get("amount") || params.get("amount_original") || params.get("currency_amount") || "";
-    const feeId = params.get("opt_d") || params.get("value_d") || params.get("fee_id") || "";
+    const { orderId: tranId, transactionId } = extractPaymentReturnIds({}, window.location.href);
 
     const searchParams = new URLSearchParams();
     searchParams.set("payment", "success");
     if (tranId) searchParams.set("tran_id", tranId);
-    if (purpose) searchParams.set("purpose", purpose);
-    if (amount) searchParams.set("amount", amount);
-    if (feeId) searchParams.set("fee_id", feeId);
+    if (transactionId) searchParams.set("transaction_id", transactionId);
 
     window.location.href = `/dashboard?${searchParams.toString()}`;
   };
@@ -100,8 +71,8 @@ function PaymentSuccessPage() {
           width: "68px",
           height: "68px",
           borderRadius: "50%",
-          background: "rgba(5, 209, 148, 0.15)",
-          border: "3px solid #05D194",
+          background: "rgba(245, 158, 11, 0.15)",
+          border: "3px solid #F59E0B",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -114,19 +85,21 @@ function PaymentSuccessPage() {
           height="30"
           viewBox="0 0 24 24"
           fill="none"
-          stroke="#05D194"
+          stroke="#F59E0B"
           strokeWidth="3"
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          <polyline points="20 6 9 17 4 12" />
+          <circle cx="12" cy="12" r="9" />
+          <polyline points="12 7 12 12 15 14" />
         </svg>
       </div>
       <div style={{ color: "#FFFFFF", fontSize: "1.25rem", fontWeight: 700, marginBottom: "8px" }}>
-        Payment Successful!
+        Checking payment status
       </div>
       <div style={{ color: "rgba(255,255,255,0.65)", fontSize: "0.9rem", marginBottom: "20px" }}>
-        Returning you to the dashboard…
+        Verifying the transaction with the payment provider. Your balance changes only after
+        verification.
       </div>
 
       <button
@@ -142,7 +115,7 @@ function PaymentSuccessPage() {
           cursor: "pointer",
         }}
       >
-        Go to Dashboard Now
+        Check status now
       </button>
 
       <style>{`

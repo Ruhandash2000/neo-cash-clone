@@ -29,12 +29,14 @@ import { ThemePaletteSelector } from "./theme-palette-selector";
 import { FloatingAI } from "@/components/ai/floating-ai";
 import { AvatarUpload } from "@/components/ui/avatar-upload";
 import { AccountProfileScreen } from "@/components/dashboard/account-profile-screen";
+import { PaymentSandboxModal } from "@/components/payment/payment-sandbox";
 import { ADMIN_VISIBLE_TABS, HEAD_VISIBLE_TABS } from "@/lib/dashboard-navigation";
 import { useTheme } from "@/lib/theme-provider";
 import purpleLogo from "@/assets/neo-purple-logo.png";
 import {
   LayoutDashboard,
   BookOpen,
+  Layers3,
   CreditCard,
   FileText,
   HeartHandshake,
@@ -48,6 +50,7 @@ import {
   Activity,
   Moon,
   Sun,
+  FlaskConical,
 } from "lucide-react";
 
 /* ─────────── nav ───────────────────────────────────────────────── */
@@ -66,7 +69,9 @@ function adminNav(): NavItem[] {
   return ADMIN_VISIBLE_TABS.map((id) =>
     id === "academic"
       ? { id, label: "Academic Operations", icon: <BookOpen size={20} /> }
-      : { id, label: "Partial Payments", icon: <ShieldCheck size={20} /> },
+      : id === "review"
+        ? { id, label: "Section Review", icon: <Layers3 size={20} /> }
+        : { id, label: "Partial Payments", icon: <ShieldCheck size={20} /> },
   );
 }
 
@@ -78,16 +83,16 @@ function headNav(): NavItem[] {
   );
 }
 
-/* ─────────── role badge colors ─────────────────────────────────── */
+/* ─────────── dynamic theme-aware role tokens ───────────────────── */
 const ROLE_COLORS: { [key: string]: string } = {
-  student: "rgba(211,84,0,0.15)", // Burnt Orange
-  admin: "rgba(180,83,9,0.15)", // Dark Bronze
-  head: "rgba(247,183,51,0.15)", // Gold
+  student: "var(--theme-transparent, rgba(211, 84, 0, 0.13))",
+  admin: "var(--theme-transparent, rgba(211, 84, 0, 0.13))",
+  head: "var(--theme-transparent, rgba(211, 84, 0, 0.13))",
 };
 const ROLE_TEXT: { [key: string]: string } = {
-  student: "var(--theme-color-900)", // Burnt Orange
-  admin: "#B45309", // Dark Bronze
-  head: "#D97706", // Dark Gold
+  student: "var(--theme-color-900, #D35400)",
+  admin: "var(--theme-color-900, #D35400)",
+  head: "var(--theme-color-900, #D35400)",
 };
 
 /* ─────────── component ──────────────────────────────────────────── */
@@ -137,28 +142,37 @@ export function DashboardShell({
   onStudentOnboardingComplete,
   onDemoAccountSwitch,
   showDemoController = false,
+  initialTab,
 }: {
   onSignOut: () => void;
   onStudentOnboardingComplete: () => void | Promise<void>;
   onDemoAccountSwitch: (accountId: string) => Promise<void>;
   showDemoController?: boolean;
+  initialTab?: string;
 }) {
   const [store, actions] = useNeoStore();
-  const [activeTab, setActiveTab] = useState(() =>
-    store.role === "admin" ? "academic" : store.role === "head" ? "students" : "overview",
-  );
+  const resolveDefaultTab = (role: string, requested?: string) => {
+    if (
+      role === "student" &&
+      requested &&
+      ["overview", "fees", "transactions", "donation", "account"].includes(requested)
+    ) {
+      return requested;
+    }
+    return role === "admin" ? "academic" : role === "head" ? "students" : "overview";
+  };
+  const [activeTab, setActiveTab] = useState(() => resolveDefaultTab(store.role, initialTab));
   const [receiptTxn, setReceiptTxn] = useState<Transaction | null>(null);
   const [avatarSrc, setAvatarSrc] = useState<string>("");
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
+  const [showPaymentSandbox, setShowPaymentSandbox] = useState(false);
 
   const { theme, toggleTheme } = useTheme();
   const isDarkMode = theme === "dark";
 
   useEffect(() => {
-    setActiveTab(
-      store.role === "admin" ? "academic" : store.role === "head" ? "students" : "overview",
-    );
-  }, [store.role]);
+    setActiveTab(resolveDefaultTab(store.role, initialTab));
+  }, [store.role, initialTab]);
 
   const handleRestartOnboarding = () => {
     actions.setIsOnboarded(false);
@@ -187,7 +201,7 @@ export function DashboardShell({
       ? "Account & Profile"
       : (navItems.find((n) => n.id === activeTab)?.label ?? "Dashboard");
 
-  /* ── SIDEBAR NAV ITEM (desktop) ────────────────────────────────── */
+  /* ── SIDEBAR NAV ITEM (desktop — liquid water-glass) ──────────── */
   const SideNavItem = ({ item }: { item: NavItem }) => {
     const isActive = activeTab === item.id;
     return (
@@ -196,57 +210,71 @@ export function DashboardShell({
         onClick={() => setActiveTab(item.id)}
         title={!sidebarExpanded ? item.label : undefined}
         aria-current={isActive ? "page" : undefined}
+        className={`neo-water-nav ${isActive ? "is-active" : ""}`}
         style={{
           width: "100%",
           display: "flex",
           alignItems: "center",
-          gap: sidebarExpanded ? "10px" : "0",
+          gap: sidebarExpanded ? "11px" : "0",
           justifyContent: sidebarExpanded ? "flex-start" : "center",
-          padding: sidebarExpanded ? "10px 14px" : "10px",
-          borderRadius: "10px",
-          border: "none",
+          padding: sidebarExpanded ? "10px 13px" : "10px",
+          marginBottom: "4px",
+          borderRadius: "12px",
           cursor: "pointer",
           position: "relative",
-          background: isActive ? `${ROLE_COLORS[store.role]}` : "transparent",
-          color: isActive ? ROLE_TEXT[store.role] : "#6B7280",
-          fontWeight: isActive ? 700 : 500,
-          fontSize: "0.88rem",
-          transition: "all 0.15s",
+          color: isActive
+            ? "var(--theme-color-900, #D35400)"
+            : isDarkMode
+              ? "#B8AFA7"
+              : "#52525B",
+          fontWeight: isActive ? 700 : 600,
+          fontSize: "0.86rem",
           textAlign: "left",
           whiteSpace: "nowrap",
           overflow: "hidden",
         }}
-        onMouseEnter={(e) => {
-          if (!isActive) e.currentTarget.style.background = "rgba(0,0,0,0.04)";
-        }}
-        onMouseLeave={(e) => {
-          if (!isActive) e.currentTarget.style.background = "transparent";
-        }}
       >
-        {/* Left accent bar */}
+        {/* Left glowing water capsule */}
         {isActive && (
-          <div
+          <span
+            aria-hidden="true"
             style={{
               position: "absolute",
               left: 0,
               top: "20%",
               bottom: "20%",
-              width: "3px",
-              background: `linear-gradient(180deg, ${ROLE_TEXT[store.role]}, ${ROLE_TEXT[store.role]}88)`,
-              borderRadius: "0 3px 3px 0",
+              width: "3.5px",
+              background: "linear-gradient(180deg, var(--theme-color-500, #FF8C42), var(--theme-color-900, #D35400))",
+              borderRadius: "0 4px 4px 0",
+              boxShadow: "0 0 10px color-mix(in srgb, var(--theme-color-900, #D35400) 55%, transparent)",
             }}
           />
         )}
 
-        <div style={{ flexShrink: 0, position: "relative" }}>
+        <div
+          className="neo-water-icon"
+          style={{
+            flexShrink: 0,
+            position: "relative",
+            width: 30,
+            height: 30,
+            borderRadius: 9,
+            display: "grid",
+            placeItems: "center",
+            background: isActive
+              ? "color-mix(in srgb, var(--theme-color-900, #D35400) 14%, transparent)"
+              : "transparent",
+            transition: "transform 180ms ease, background 180ms ease",
+          }}
+        >
           {item.icon}
           {/* Badge on icon when collapsed */}
           {!sidebarExpanded && (item.badge ?? 0) > 0 && (
             <div
               style={{
                 position: "absolute",
-                top: "-4px",
-                right: "-4px",
+                top: "-3px",
+                right: "-3px",
                 background: "var(--theme-color-900)",
                 color: "#FFF",
                 fontSize: "0.55rem",
@@ -267,15 +295,17 @@ export function DashboardShell({
 
         {sidebarExpanded && (
           <>
-            <span style={{ flex: 1 }}>{item.label}</span>
+            <span style={{ flex: 1, position: "relative", zIndex: 1 }}>{item.label}</span>
             {(item.badge ?? 0) > 0 && (
               <span
                 style={{
+                  position: "relative",
+                  zIndex: 1,
                   background: "var(--theme-color-900)",
                   color: "#FFF",
-                  fontSize: "0.65rem",
+                  fontSize: "0.66rem",
                   fontWeight: 800,
-                  padding: "1px 6px",
+                  padding: "1px 7px",
                   borderRadius: "999px",
                 }}
               >
@@ -288,9 +318,22 @@ export function DashboardShell({
     );
   };
 
+  const handleWaterPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    const btn = target?.closest("button") as HTMLButtonElement | null;
+    if (!btn || btn.disabled) return;
+    const rect = btn.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = Math.round(((e.clientX - rect.left) / rect.width) * 100);
+    const y = Math.round(((e.clientY - rect.top) / rect.height) * 100);
+    btn.style.setProperty("--wx", `${x}%`);
+    btn.style.setProperty("--wy", `${y}%`);
+  };
+
   return (
     <div
       className="dash-midnight"
+      onPointerMove={handleWaterPointerMove}
       style={{ display: "flex", flexDirection: "column", height: "100dvh", overflow: "hidden" }}
     >
       {/* ── DEMO BAR ───────────────────────────────────────────────── */}
@@ -386,51 +429,157 @@ export function DashboardShell({
             DESKTOP SIDEBAR (hidden on mobile via CSS)
             ════════════════════════════════════════════════════════════ */}
         <aside
-          className="desktop-sidebar"
+          className="desktop-sidebar neo-water-sidebar"
           style={{
-            width: sidebarExpanded ? "224px" : "62px",
+            width: sidebarExpanded ? "238px" : "66px",
             flexShrink: 0,
-            background: "#FFFFFF",
-            borderRight: "1px solid rgba(0,0,0,0.07)",
+            background: isDarkMode
+              ? "linear-gradient(180deg, color-mix(in srgb, var(--theme-color-900, #D35400) 8%, #1A1410) 0%, #16120F 48%)"
+              : "linear-gradient(180deg, color-mix(in srgb, var(--theme-color-900, #D35400) 6%, #FFFFFF) 0%, rgba(255,255,255,0.92) 38%, #FFFFFF 100%)",
+            backdropFilter: "blur(18px) saturate(160%)",
+            WebkitBackdropFilter: "blur(18px) saturate(160%)",
+            borderRight: isDarkMode
+              ? "1px solid rgba(255,255,255,0.08)"
+              : "1px solid color-mix(in srgb, var(--theme-color-900, #D35400) 12%, rgba(0,0,0,0.06))",
             display: "flex",
             flexDirection: "column",
-            transition: "width 0.22s ease",
+            transition: "width 0.24s cubic-bezier(0.22, 1, 0.36, 1)",
             overflow: "hidden",
-            boxShadow: "2px 0 8px rgba(0,0,0,0.04)",
+            boxShadow: isDarkMode
+              ? "2px 0 18px rgba(0,0,0,0.35)"
+              : "4px 0 24px -12px color-mix(in srgb, var(--theme-color-900, #D35400) 18%, rgba(0,0,0,0.08))",
           }}
         >
+          <style>{`
+            .neo-water-nav {
+              border: 1px solid transparent;
+              background: transparent;
+              transition: background 200ms ease, border-color 200ms ease, box-shadow 220ms ease, transform 160ms ease, color 160ms ease;
+            }
+            .neo-water-nav::before {
+              content: "";
+              position: absolute;
+              inset: 0;
+              border-radius: inherit;
+              background: radial-gradient(
+                circle at 18% 50%,
+                color-mix(in srgb, var(--theme-color-500, #FF8C42) 22%, transparent),
+                transparent 68%
+              );
+              opacity: 0;
+              transform: scale(0.75);
+              transition: opacity 260ms ease, transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+              pointer-events: none;
+            }
+            .neo-water-nav:hover:not(.is-active) {
+              background: color-mix(in srgb, var(--theme-color-900, #D35400) 6%, rgba(255, 255, 255, 0.55));
+              border-color: color-mix(in srgb, var(--theme-color-900, #D35400) 14%, transparent);
+            }
+            .neo-water-nav:hover::before {
+              opacity: 1;
+              transform: scale(1.08);
+            }
+            .neo-water-nav:hover .neo-water-icon {
+              transform: scale(1.06);
+            }
+            .neo-water-nav:active {
+              transform: scale(0.985);
+            }
+            .neo-water-nav.is-active {
+              background: linear-gradient(
+                135deg,
+                color-mix(in srgb, var(--theme-color-900, #D35400) 15%, rgba(255, 255, 255, 0.78)) 0%,
+                color-mix(in srgb, var(--theme-color-500, #FF8C42) 10%, rgba(255, 255, 255, 0.52)) 100%
+              );
+              border-color: color-mix(in srgb, var(--theme-color-900, #D35400) 26%, transparent);
+              backdrop-filter: blur(12px) saturate(160%);
+              -webkit-backdrop-filter: blur(12px) saturate(160%);
+              box-shadow:
+                inset 0 1px 0 rgba(255, 255, 255, 0.85),
+                inset 0 -1px 0 color-mix(in srgb, var(--theme-color-900, #D35400) 10%, transparent),
+                0 6px 16px -8px color-mix(in srgb, var(--theme-color-900, #D35400) 42%, transparent);
+            }
+            .neo-water-nav.is-active::after {
+              content: "";
+              position: absolute;
+              top: 0;
+              left: -120%;
+              width: 75%;
+              height: 100%;
+              background: linear-gradient(
+                105deg,
+                transparent 0%,
+                rgba(255, 255, 255, 0.55) 48%,
+                transparent 100%
+              );
+              animation: neoWaterShimmer 4.8s ease-in-out infinite;
+              pointer-events: none;
+            }
+            @keyframes neoWaterShimmer {
+              0%, 72% { left: -120%; opacity: 0; }
+              76% { opacity: 0.9; }
+              100% { left: 165%; opacity: 0; }
+            }
+          `}</style>
           {/* Brand / Logo */}
           <div
             style={{
-              padding: sidebarExpanded ? "18px 16px 12px" : "18px 0 12px",
+              padding: sidebarExpanded ? "18px 16px 14px" : "18px 0 14px",
               display: "flex",
               alignItems: "center",
-              gap: "10px",
+              gap: "11px",
               justifyContent: sidebarExpanded ? "flex-start" : "center",
-              borderBottom: "1px solid rgba(0,0,0,0.06)",
+              borderBottom: isDarkMode
+                ? "1px solid rgba(255,255,255,0.07)"
+                : "1px solid color-mix(in srgb, var(--theme-color-900, #D35400) 10%, rgba(0,0,0,0.05))",
               flexShrink: 0,
             }}
           >
-            <ThemedNeoLogo size="32px" color={ROLE_TEXT[store.role] || "var(--theme-color-900)"} />
+            <div
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 12,
+                display: "grid",
+                placeItems: "center",
+                flexShrink: 0,
+                background:
+                  "linear-gradient(145deg, color-mix(in srgb, var(--theme-color-900, #D35400) 12%, #FFFFFF), color-mix(in srgb, var(--theme-color-500, #FF8C42) 6%, #FFFFFF))",
+                border: "1px solid color-mix(in srgb, var(--theme-color-900, #D35400) 20%, transparent)",
+                boxShadow:
+                  "inset 0 1px 0 rgba(255,255,255,0.9), 0 4px 10px -4px color-mix(in srgb, var(--theme-color-900, #D35400) 30%, transparent)",
+              }}
+            >
+              <ThemedNeoLogo size="26px" color="var(--theme-color-900, #D35400)" />
+            </div>
             {sidebarExpanded && (
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <div
-                  style={{ fontWeight: 800, fontSize: "1rem", color: "#1C140E", lineHeight: 1.1 }}
+                  style={{
+                    fontWeight: 800,
+                    fontSize: "1.02rem",
+                    letterSpacing: "-0.02em",
+                    color: isDarkMode ? "#F7F3EE" : "#1C140E",
+                    lineHeight: 1.15,
+                  }}
                 >
                   Neo Cash
                 </div>
                 <div
                   style={{
-                    display: "inline-block",
-                    fontSize: "0.65rem",
-                    fontWeight: 700,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    fontSize: "0.62rem",
+                    fontWeight: 800,
                     textTransform: "uppercase",
-                    letterSpacing: "0.05em",
-                    color: ROLE_TEXT[store.role],
-                    background: ROLE_COLORS[store.role],
-                    padding: "1px 6px",
-                    borderRadius: "4px",
-                    marginTop: "2px",
+                    letterSpacing: "0.06em",
+                    color: "var(--theme-color-900, #D35400)",
+                    background: "color-mix(in srgb, var(--theme-color-900, #D35400) 11%, transparent)",
+                    border: "1px solid color-mix(in srgb, var(--theme-color-900, #D35400) 22%, transparent)",
+                    padding: "2px 7px",
+                    borderRadius: "999px",
+                    marginTop: "3px",
                   }}
                 >
                   {store.role} panel
@@ -440,7 +589,21 @@ export function DashboardShell({
           </div>
 
           {/* Nav items */}
-          <nav style={{ flex: 1, overflowY: "auto", overflowX: "hidden", padding: "8px 6px" }}>
+          <nav style={{ flex: 1, overflowY: "auto", overflowX: "hidden", padding: "12px 10px" }}>
+            {sidebarExpanded && (
+              <div
+                style={{
+                  fontSize: "0.64rem",
+                  fontWeight: 800,
+                  letterSpacing: "0.09em",
+                  textTransform: "uppercase",
+                  color: isDarkMode ? "#8E847C" : "#9A8B7E",
+                  padding: "0 10px 8px",
+                }}
+              >
+                Workspace
+              </div>
+            )}
             {navItems.map((item) => (
               <SideNavItem key={item.id} item={item} />
             ))}
@@ -665,18 +828,77 @@ export function DashboardShell({
             />
 
             {/* Page title */}
-            <div style={{ flex: 1, display: "flex", alignItems: "center", gap: "6px" }}>
-              <span style={{ fontWeight: 700, fontSize: "0.95rem", color: "#1C140E" }}>
+            <div
+              style={{
+                flex: 1,
+                minWidth: 0,
+                overflow: "hidden",
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+              }}
+            >
+              <span
+                style={{
+                  fontWeight: 700,
+                  fontSize: "0.95rem",
+                  color: "#1C140E",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
                 {currentNavLabel}
               </span>
-              <span style={{ color: "#D1D5DB", fontSize: "0.8rem" }}>/</span>
-              <span style={{ fontSize: "0.72rem", color: "#9CA3AF", fontWeight: 500 }}>
+              <span
+                className="topbar-institution-crumb"
+                style={{ color: "#D1D5DB", fontSize: "0.8rem", flexShrink: 0 }}
+              >
+                /
+              </span>
+              <span
+                className="topbar-institution-crumb"
+                style={{
+                  fontSize: "0.72rem",
+                  color: "#9CA3AF",
+                  fontWeight: 500,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
                 {store.selectedInstitution?.name ?? "Neo Cash"}
               </span>
             </div>
 
             {/* Right: actions */}
             <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+              {/* Hidden per user request; flip `false` to `true` to restore the Sandbox button */}
+              {false && import.meta.env.DEV && (
+                <button
+                  type="button"
+                  onClick={() => setShowPaymentSandbox(true)}
+                  title="Local payment simulation only"
+                  aria-label="Open local payment sandbox"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    minHeight: 34,
+                    padding: "0 9px",
+                    border: "1px solid #e7c9a8",
+                    borderRadius: 8,
+                    background: "#fff7e6",
+                    color: "#8a420e",
+                    fontSize: ".72rem",
+                    fontWeight: 800,
+                    cursor: "pointer",
+                  }}
+                >
+                  <FlaskConical size={15} /> Sandbox
+                </button>
+              )}
+
               {/* Theme (mobile only — desktop has it in sidebar) */}
               <button
                 type="button"
@@ -773,103 +995,6 @@ export function DashboardShell({
           </main>
         </div>
       </div>
-
-      {/* ════════════════════════════════════════════════════════════
-          MOBILE BOTTOM TAB BAR (hidden on desktop via CSS)
-          ════════════════════════════════════════════════════════════ */}
-      <nav
-        className="mobile-bottom-nav"
-        style={{
-          position: "fixed",
-          bottom: 0,
-          left: 0,
-          right: 0,
-          height: "calc(56px + env(safe-area-inset-bottom, 0px))",
-          paddingBottom: "env(safe-area-inset-bottom, 0px)",
-          background: "#FFFFFF",
-          borderTop: "1px solid rgba(0,0,0,0.08)",
-          display: "flex",
-          zIndex: 200,
-          boxShadow: "0 -2px 12px rgba(0,0,0,0.08)",
-        }}
-      >
-        {navItems.slice(0, 5).map((item) => {
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              aria-label={item.label}
-              aria-current={isActive ? "page" : undefined}
-              style={{
-                flex: 1,
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "3px",
-                border: "none",
-                background: "none",
-                cursor: "pointer",
-                position: "relative",
-                color: isActive ? "var(--theme-color-500)" : "#9CA3AF",
-                transition: "color 0.15s",
-                paddingBottom: "2px",
-              }}
-            >
-              {isActive && (
-                <div
-                  style={{
-                    position: "absolute",
-                    top: 0,
-                    left: "20%",
-                    right: "20%",
-                    height: "3px",
-                    background:
-                      "linear-gradient(90deg, var(--theme-color-500), var(--theme-color-900))",
-                    borderRadius: "0 0 3px 3px",
-                  }}
-                />
-              )}
-              {(item.badge ?? 0) > 0 && (
-                <div
-                  style={{
-                    position: "absolute",
-                    top: "6px",
-                    right: "calc(50% - 18px)",
-                    background: "var(--theme-color-900)",
-                    color: "#FFF",
-                    fontSize: "0.6rem",
-                    fontWeight: 800,
-                    minWidth: "16px",
-                    height: "16px",
-                    borderRadius: "999px",
-                    padding: "0 3px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    border: "2px solid #FFF",
-                  }}
-                >
-                  {item.badge! > 9 ? "9+" : item.badge}
-                </div>
-              )}
-              <div
-                style={{
-                  transform: isActive ? "scale(1.12)" : "scale(1)",
-                  transition: "transform 0.15s",
-                }}
-              >
-                {item.icon}
-              </div>
-              <span style={{ fontSize: "0.63rem", fontWeight: isActive ? 700 : 500 }}>
-                {item.label.split(" ")[0]}
-              </span>
-            </button>
-          );
-        })}
-      </nav>
 
       {receiptTxn && <ReceiptModal transaction={receiptTxn} onClose={() => setReceiptTxn(null)} />}
 
@@ -1035,17 +1160,24 @@ export function DashboardShell({
 
       <FloatingAI />
 
+      {import.meta.env.DEV && showPaymentSandbox && (
+        <PaymentSandboxModal onClose={() => setShowPaymentSandbox(false)} />
+      )}
+
       <style>{`
         /* ── RESPONSIVE: hide/show sidebar vs bottom nav ── */
         @media (min-width: 768px) {
           .mobile-bottom-nav { display: none !important; }
           .mobile-only-logo  { display: none !important; }
           .mobile-only-btn   { display: none !important; }
-          #main-scroll       { --show-bottom-nav: 0; padding-bottom: 90px !important; padding-left: 28px !important; padding-right: 28px !important; }
+          #main-scroll       { --show-bottom-nav: 0; padding-bottom: 104px !important; padding-left: 28px !important; padding-right: 28px !important; }
+          .floating-ai-fab   { bottom: 24px !important; right: 24px !important; width: 54px !important; height: 54px !important; }
         }
-        @media (max-width: 767px) {
-          .desktop-sidebar   { display: none !important; }
-          #main-scroll       { --show-bottom-nav: 1; padding-bottom: 120px !important; padding-left: 14px !important; padding-right: 14px !important; }
+        @media (max-width: 767.98px) {
+          .desktop-sidebar         { display: none !important; }
+          .topbar-institution-crumb { display: none !important; }
+          #main-scroll             { --show-bottom-nav: 1; padding-bottom: 148px !important; padding-left: 14px !important; padding-right: 14px !important; }
+          .floating-ai-fab         { bottom: calc(78px + env(safe-area-inset-bottom, 0px)) !important; right: 14px !important; width: 52px !important; height: 52px !important; }
         }
 
         /* ── Animations ── */

@@ -1,9 +1,32 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, BookOpen, Layers3, Plus, Users } from "lucide-react";
+import {
+  Bell,
+  BookOpen,
+  Building2,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Layers3,
+  LayoutGrid,
+  Plus,
+  UserCheck,
+  Users,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { runFeeRemindersNow } from "@/lib/fee-reminders.functions";
+import {
+  MAX_SECTIONS_PER_SEMESTER,
+  SEMESTER_OPTIONS,
+  SESSION_OPTIONS,
+  YEAR_OPTIONS,
+  defaultSemesterForYear,
+  matchApprovedStudentsForScope,
+  sortByOrdinalThenAlpha,
+} from "@/lib/academic-hierarchy";
 
 type Department = { id: string; name: string; is_archived: boolean };
 type AcademicClass = {
@@ -36,8 +59,23 @@ type Scope = {
 };
 type Editor =
   | { kind: "department"; id: string; name: string }
-  | { kind: "class"; id: string; name: string; semester: string; sessionYear: string }
-  | { kind: "section"; id: string; name: string };
+  | {
+      kind: "class";
+      id: string;
+      departmentId: string;
+      name: string;
+      semester: string;
+      sessionYear: string;
+    }
+  | { kind: "section"; id: string; classId: string; name: string };
+
+type AnnouncementItem = {
+  id: string;
+  title: string;
+  body: string;
+  recipient_count: number;
+  created_at: string;
+};
 
 const emptyScope = (): Scope => ({
   departmentId: "",
@@ -48,26 +86,31 @@ const emptyScope = (): Scope => ({
 });
 const card: React.CSSProperties = {
   background: "var(--ms-surface, #fff)",
-  border: "1px solid var(--ms-border, rgba(196,154,108,.35))",
-  borderRadius: 14,
-  padding: 18,
+  border: "1px solid var(--ms-border, rgba(196,154,108,.28))",
+  borderRadius: 16,
+  padding: 20,
   color: "var(--ms-text-main, #241A14)",
+  boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
 };
 const field: React.CSSProperties = {
   width: "100%",
+  height: 40,
   boxSizing: "border-box",
-  padding: "10px 12px",
+  padding: "0 12px",
   color: "var(--ms-text-main, #241A14)",
   background: "var(--ms-surface, #FFFDF9)",
-  border: "1px solid var(--ms-border, rgba(196,154,108,.55))",
-  borderRadius: 9,
-  font: "inherit",
+  border: "1px solid var(--ms-border, rgba(196,154,108,.45))",
+  borderRadius: 10,
+  fontFamily: "inherit",
+  fontSize: 13.5,
+  outline: "none",
 };
 const label: React.CSSProperties = {
-  display: "grid",
-  gap: 6,
+  display: "flex",
+  flexDirection: "column",
+  gap: 5,
   color: "var(--ms-text-muted, #66564A)",
-  fontSize: 13,
+  fontSize: 12.5,
   fontWeight: 700,
 };
 const button: React.CSSProperties = {
@@ -75,11 +118,13 @@ const button: React.CSSProperties = {
   alignItems: "center",
   justifyContent: "center",
   gap: 7,
-  padding: "9px 13px",
+  height: 40,
+  padding: "0 14px",
   border: 0,
-  borderRadius: 9,
+  borderRadius: 10,
   background: "var(--theme-color-900)",
   color: "#fff",
+  fontSize: 13.5,
   fontWeight: 700,
   cursor: "pointer",
 };
@@ -93,10 +138,10 @@ export function AcademicOperationsPanel({
 }) {
   const qc = useQueryClient();
   const [departmentName, setDepartmentName] = useState("");
-  const [className, setClassName] = useState("");
+  const [className, setClassName] = useState<string>("1st Year");
   const [classDepartment, setClassDepartment] = useState("");
-  const [classSemester, setClassSemester] = useState("");
-  const [classSession, setClassSession] = useState("");
+  const [classSemester, setClassSemester] = useState<string>("1st Semester");
+  const [classSession, setClassSession] = useState<string>("2026–2027");
   const [sectionName, setSectionName] = useState("");
   const [sectionClass, setSectionClass] = useState("");
   const [feeTitle, setFeeTitle] = useState("");
@@ -108,7 +153,13 @@ export function AcademicOperationsPanel({
   const [alertBody, setAlertBody] = useState("");
   const [alertScope, setAlertScope] = useState<Scope>(emptyScope);
   const [search, setSearch] = useState("");
+  const [directoryTab, setDirectoryTab] = useState<"pending" | "approved" | "all">("pending");
   const [showArchived, setShowArchived] = useState(false);
+  const [selectedDeptId, setSelectedDeptId] = useState<string | null>(null);
+  const [selectedYearKey, setSelectedYearKey] = useState<string | null>(null);
+  const [selectedSemesterId, setSelectedSemesterId] = useState<string | null>(null);
+  const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
+  const [selectedAlert, setSelectedAlert] = useState<AnnouncementItem | null>(null);
   const [saving, setSaving] = useState(false);
   const [assigningFee, setAssigningFee] = useState(false);
   const [sendingAlert, setSendingAlert] = useState(false);
@@ -339,16 +390,58 @@ export function AcademicOperationsPanel({
     });
     setSaving(false);
     if (error) {
-      toast.error("Could not create cohort. Check for a duplicate name/session/semester.");
+      toast.error("Could not create semester cohort. Check for a duplicate.");
       return;
     }
-    setClassName("");
     await invalidate();
-    toast.success("Class or cohort created.");
+    toast.success(`${className} · ${classSemester} created.`);
   };
+
+  const quickCreateYearSemesters = async (semCount: 2 | 3) => {
+    if (!className.trim()) return;
+    const startIdx = SEMESTER_OPTIONS.indexOf(
+      defaultSemesterForYear(className) as (typeof SEMESTER_OPTIONS)[number],
+    );
+    const baseIdx = startIdx >= 0 ? startIdx : 0;
+    const toCreate = SEMESTER_OPTIONS.slice(baseIdx, baseIdx + semCount);
+    setSaving(true);
+    let created = 0;
+    for (const sem of toCreate) {
+      const exists = classes.some(
+        (c) =>
+          (c.department_id ?? "") === classDepartment &&
+          c.name === className &&
+          (c.semester ?? "") === sem &&
+          (c.session_year ?? "") === classSession &&
+          !c.is_archived,
+      );
+      if (exists) continue;
+      const { error } = await supabase.from("classes").insert({
+        institution_id: institutionId,
+        department_id: classDepartment || null,
+        name: className.trim(),
+        semester: sem,
+        session_year: classSession.trim() || null,
+      });
+      if (!error) created++;
+    }
+    setSaving(false);
+    await invalidate();
+    if (created > 0) {
+      toast.success(`Created ${created} semester(s) under ${className}.`);
+    } else {
+      toast.info(`Those semesters already exist under ${className}.`);
+    }
+  };
+
   const createSection = async (e: FormEvent) => {
     e.preventDefault();
     if (!sectionName.trim() || !sectionClass) return;
+    const existingCount = activeSections.filter((s) => s.class_id === sectionClass).length;
+    if (existingCount >= MAX_SECTIONS_PER_SEMESTER) {
+      toast.error(`Maximum ${MAX_SECTIONS_PER_SEMESTER} sections allowed per semester.`);
+      return;
+    }
     setSaving(true);
     const { error } = await supabase
       .from("sections")
@@ -378,6 +471,7 @@ export function AcademicOperationsPanel({
       const r = await supabase
         .from("classes")
         .update({
+          department_id: editor.departmentId || null,
           name: editor.name.trim(),
           semester: editor.semester.trim() || null,
           session_year: editor.sessionYear.trim() || null,
@@ -388,7 +482,10 @@ export function AcademicOperationsPanel({
     } else {
       const r = await supabase
         .from("sections")
-        .update({ name: editor.name.trim() })
+        .update({
+          name: editor.name.trim(),
+          class_id: editor.classId,
+        })
         .eq("id", editor.id)
         .eq("institution_id", institutionId);
       error = r.error;
@@ -526,6 +623,40 @@ export function AcademicOperationsPanel({
     }
   };
 
+  const pendingStudents = useMemo(
+    () => students.filter((s) => (s.admission_status || "pending") === "pending"),
+    [students],
+  );
+  const approvedStudents = useMemo(
+    () => students.filter((s) => s.admission_status === "approved"),
+    [students],
+  );
+  const directoryStudents = useMemo(() => {
+    const base =
+      directoryTab === "pending"
+        ? pendingStudents
+        : directoryTab === "approved"
+          ? approvedStudents
+          : students;
+    const q = search.trim().toLowerCase();
+    return base.filter(
+      (s) =>
+        !q ||
+        [s.full_name, s.email, s.student_id]
+          .filter(Boolean)
+          .some((v) => v!.toLowerCase().includes(q)),
+    );
+  }, [directoryTab, pendingStudents, approvedStudents, students, search]);
+
+  const feeTargetStudents = useMemo(
+    () => matchApprovedStudentsForScope(students, feeScope),
+    [students, feeScope],
+  );
+  const alertTargetStudents = useMemo(
+    () => matchApprovedStudentsForScope(students, alertScope),
+    [students, alertScope],
+  );
+
   if (!institutionId)
     return (
       <div style={card} role="alert">
@@ -540,12 +671,13 @@ export function AcademicOperationsPanel({
     setEditor({
       kind: "class",
       id: x.id,
+      departmentId: x.department_id ?? "",
       name: x.name,
       semester: x.semester ?? "",
       sessionYear: x.session_year ?? "",
     });
   const openSectionEditor = (x: AcademicSection) =>
-    setEditor({ kind: "section", id: x.id, name: x.name });
+    setEditor({ kind: "section", id: x.id, classId: x.class_id, name: x.name });
 
   return (
     <section style={{ display: "grid", gap: 18 }}>
@@ -581,148 +713,417 @@ export function AcademicOperationsPanel({
         </div>
       )}
 
+      {/* KPI SUMMARY STRIP */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(165px, 1fr))",
           gap: 12,
         }}
       >
-        {[
-          ["Departments", activeDepts.length],
-          ["Cohorts", activeClasses.length],
-          ["Sections", activeSections.length],
-          ["Approved students", students.filter((x) => x.admission_status === "approved").length],
-          ["Pending review", students.filter((x) => x.admission_status === "pending").length],
-        ].map(([name, count]) => (
-          <div key={String(name)} style={card}>
-            <div style={{ color: "var(--ms-text-muted, #66564A)", fontSize: 13, fontWeight: 700 }}>
-              {name}
-            </div>
+        {(() => {
+          const approvedCount = students.filter((x) => x.admission_status === "approved").length;
+          const pendingCount = students.filter((x) => x.admission_status === "pending").length;
+          const kpis = [
+            {
+              name: "Departments",
+              count: activeDepts.length,
+              icon: <Building2 size={16} />,
+              accent: "var(--theme-color-900)",
+              tint: "var(--theme-transparent, rgba(211, 84, 0, 0.08))",
+            },
+            {
+              name: "Cohorts",
+              count: activeClasses.length,
+              icon: <Layers3 size={16} />,
+              accent: "var(--theme-color-900)",
+              tint: "var(--theme-transparent, rgba(211, 84, 0, 0.08))",
+            },
+            {
+              name: "Sections",
+              count: activeSections.length,
+              icon: <LayoutGrid size={16} />,
+              accent: "var(--theme-color-900)",
+              tint: "var(--theme-transparent, rgba(211, 84, 0, 0.08))",
+            },
+            {
+              name: "Approved Students",
+              count: approvedCount,
+              icon: <UserCheck size={16} />,
+              accent: "#047857",
+              tint: "rgba(4, 120, 87, 0.1)",
+            },
+            {
+              name: "Pending Review",
+              count: pendingCount,
+              icon: <Clock size={16} />,
+              accent: pendingCount > 0 ? "#B45309" : "var(--ms-text-muted, #66564A)",
+              tint: pendingCount > 0 ? "rgba(180, 83, 9, 0.1)" : "rgba(102, 86, 74, 0.08)",
+            },
+          ];
+          return kpis.map((kpi) => (
             <div
+              key={kpi.name}
               style={{
-                marginTop: 6,
-                color: "var(--ms-text-main, #241A14)",
-                fontSize: 24,
-                fontWeight: 800,
+                ...card,
+                padding: "16px 18px",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                gap: 10,
               }}
             >
-              {loading ? "…" : count}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <span
+                  style={{
+                    color: "var(--ms-text-muted, #66564A)",
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.04em",
+                  }}
+                >
+                  {kpi.name}
+                </span>
+                <span
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: 8,
+                    background: kpi.tint,
+                    color: kpi.accent,
+                    display: "grid",
+                    placeItems: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  {kpi.icon}
+                </span>
+              </div>
+              <div
+                style={{
+                  color: kpi.name === "Approved Students" || (kpi.name === "Pending Review" && kpi.count > 0)
+                    ? kpi.accent
+                    : "var(--ms-text-main, #241A14)",
+                  fontSize: 26,
+                  fontWeight: 800,
+                  lineHeight: 1.1,
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {loading ? "…" : kpi.count}
+              </div>
             </div>
-          </div>
-        ))}
+          ));
+        })()}
       </div>
 
+      {/* CREATION FORMS (Uniform Flex Columns with Pinned 40px CTAs) */}
       {!readOnly && (
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit,minmax(250px,1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
             gap: 14,
+            alignItems: "stretch",
           }}
         >
-          <form onSubmit={createDept} style={{ ...card, display: "grid", gap: 10 }}>
-            <h3 style={{ margin: 0 }}>Add department</h3>
-            <label style={label}>
-              Department name
-              <input
-                required
-                maxLength={100}
-                style={field}
-                value={departmentName}
-                onChange={(e) => setDepartmentName(e.target.value)}
-                placeholder="Computer Science"
-              />
-            </label>
-            <button style={button} disabled={saving}>
-              <Plus size={16} /> Create department
-            </button>
-          </form>
-          <form onSubmit={createClass} style={{ ...card, display: "grid", gap: 10 }}>
-            <h3 style={{ margin: 0 }}>Add class or cohort</h3>
-            <label style={label}>
-              Department
-              <select
-                style={field}
-                value={classDepartment}
-                onChange={(e) => setClassDepartment(e.target.value)}
-              >
-                <option value="">Institution-wide / school class</option>
-                {activeDepts.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label style={label}>
-              Class, year, or programme
-              <input
-                required
-                maxLength={100}
-                style={field}
-                value={className}
-                onChange={(e) => setClassName(e.target.value)}
-                placeholder="Class XI or CSE — Year 1"
-              />
-            </label>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <form
+            onSubmit={createDept}
+            style={{
+              ...card,
+              display: "flex",
+              flexDirection: "column",
+              gap: 16,
+            }}
+          >
+            <div>
+              <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 800 }}>Add department</h3>
+              <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "var(--ms-text-muted, #8C7A6A)" }}>
+                Create a faculty or academic department.
+              </p>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: 1 }}>
               <label style={label}>
-                Semester / term
+                Department name
                 <input
-                  maxLength={40}
+                  required
+                  maxLength={100}
                   style={field}
-                  value={classSemester}
-                  onChange={(e) => setClassSemester(e.target.value)}
-                  placeholder="1st Semester"
-                />
-              </label>
-              <label style={label}>
-                Session
-                <input
-                  maxLength={40}
-                  style={field}
-                  value={classSession}
-                  onChange={(e) => setClassSession(e.target.value)}
-                  placeholder="2026–2027"
+                  value={departmentName}
+                  onChange={(e) => setDepartmentName(e.target.value)}
+                  placeholder="Computer Science"
                 />
               </label>
             </div>
-            <button style={button} disabled={saving}>
-              <Plus size={16} /> Create cohort
+            <button style={{ ...button, width: "100%", marginTop: "auto" }} disabled={saving}>
+              <Plus size={15} /> Create department
             </button>
           </form>
-          <form onSubmit={createSection} style={{ ...card, display: "grid", gap: 10 }}>
-            <h3 style={{ margin: 0 }}>Add section</h3>
-            <label style={label}>
-              Parent cohort
-              <select
-                required
-                style={field}
-                value={sectionClass}
-                onChange={(e) => setSectionClass(e.target.value)}
-              >
-                <option value="">Choose cohort</option>
-                {activeClasses.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {[x.name, x.semester, x.session_year].filter(Boolean).join(" • ")}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label style={label}>
-              Section name
-              <input
-                required
-                maxLength={80}
-                style={field}
-                value={sectionName}
-                onChange={(e) => setSectionName(e.target.value)}
-                placeholder="Section A"
-              />
-            </label>
-            <button style={button} disabled={saving || !sectionClass}>
-              <Plus size={16} /> Create section
+
+          <form
+            onSubmit={createClass}
+            style={{
+              ...card,
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+            }}
+          >
+            <div>
+              <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 800 }}>Add year &amp; semester</h3>
+              <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "var(--ms-text-muted, #8C7A6A)" }}>
+                Select Department, Year (1st–5th), and Semester (1st–10th).
+              </p>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: 1 }}>
+              <label style={label}>
+                Department
+                <select
+                  style={field}
+                  value={classDepartment}
+                  onChange={(e) => setClassDepartment(e.target.value)}
+                >
+                  <option value="">Institution-wide</option>
+                  {activeDepts.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <label style={label}>
+                  Academic Year
+                  <select
+                    style={field}
+                    value={className}
+                    onChange={(e) => {
+                      const yr = e.target.value;
+                      setClassName(yr);
+                      setClassSemester(defaultSemesterForYear(yr));
+                    }}
+                  >
+                    {YEAR_OPTIONS.map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label style={label}>
+                  Session
+                  <select
+                    style={field}
+                    value={classSession}
+                    onChange={(e) => setClassSession(e.target.value)}
+                  >
+                    {SESSION_OPTIONS.map((ses) => (
+                      <option key={ses} value={ses}>
+                        {ses}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label style={label}>
+                Semester
+                <select
+                  style={field}
+                  value={classSemester}
+                  onChange={(e) => setClassSemester(e.target.value)}
+                >
+                  {SEMESTER_OPTIONS.map((sem) => (
+                    <option key={sem} value={sem}>
+                      {sem}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void quickCreateYearSemesters(2)}
+                  style={{
+                    flex: 1,
+                    padding: "6px 8px",
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    borderRadius: 8,
+                    border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.35))",
+                    background: "var(--theme-color-50, #FDF9F3)",
+                    color: "var(--ms-text-main, #241A14)",
+                    cursor: "pointer",
+                  }}
+                >
+                  + Add 2 Semesters
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void quickCreateYearSemesters(3)}
+                  style={{
+                    flex: 1,
+                    padding: "6px 8px",
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    borderRadius: 8,
+                    border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.35))",
+                    background: "var(--theme-color-50, #FDF9F3)",
+                    color: "var(--ms-text-main, #241A14)",
+                    cursor: "pointer",
+                  }}
+                >
+                  + Add 3 Semesters
+                </button>
+              </div>
+            </div>
+            <button style={{ ...button, width: "100%", marginTop: "auto" }} disabled={saving}>
+              <Plus size={15} /> Create semester
+            </button>
+          </form>
+
+          <form
+            onSubmit={createSection}
+            style={{
+              ...card,
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+            }}
+          >
+            <div>
+              <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 800 }}>Add section</h3>
+              <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "var(--ms-text-muted, #8C7A6A)" }}>
+                Up to {MAX_SECTIONS_PER_SEMESTER} sections per semester.
+              </p>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 11, flex: 1 }}>
+              <label style={label}>
+                Parent Semester Cohort
+                <select
+                  required
+                  style={field}
+                  value={sectionClass}
+                  onChange={(e) => setSectionClass(e.target.value)}
+                >
+                  <option value="">Choose semester</option>
+                  {[...activeClasses]
+                    .sort((a, b) => {
+                      const dCmp = (deptName(a.department_id) || "General").localeCompare(
+                        deptName(b.department_id) || "General",
+                      );
+                      if (dCmp !== 0) return dCmp;
+                      const yCmp = sortByOrdinalThenAlpha(a.name, b.name);
+                      return yCmp !== 0
+                        ? yCmp
+                        : sortByOrdinalThenAlpha(a.semester ?? "", b.semester ?? "");
+                    })
+                    .map((x) => {
+                      const secCount = activeSections.filter((s) => s.class_id === x.id).length;
+                      return (
+                        <option key={x.id} value={x.id}>
+                          {[deptName(x.department_id) || "General", x.name, x.semester, x.session_year]
+                            .filter(Boolean)
+                            .join(" › ")}{" "}
+                          ({secCount}/{MAX_SECTIONS_PER_SEMESTER})
+                        </option>
+                      );
+                    })}
+                </select>
+              </label>
+              {(() => {
+                const pickedCohort = activeClasses.find((c) => c.id === sectionClass);
+                if (!pickedCohort) return null;
+                return (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      padding: "7px 10px",
+                      borderRadius: 10,
+                      background: "var(--theme-color-50, #FDF9F3)",
+                      border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.28))",
+                      fontSize: 12,
+                    }}
+                  >
+                    <span
+                      style={{
+                        color: "var(--ms-text-muted, #66564A)",
+                        fontWeight: 600,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      Manage selected cohort
+                    </span>
+                    <div style={{ display: "inline-flex", gap: 6, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => openClassEditor(pickedCohort)}
+                        style={{
+                          padding: "4px 10px",
+                          borderRadius: 7,
+                          border: "1px solid var(--theme-color-500, rgba(211, 84, 0, 0.4))",
+                          background: "var(--ms-surface, #fff)",
+                          color: "var(--theme-color-900, #D35400)",
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Edit cohort
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void archiveItem("class", pickedCohort.id, pickedCohort.is_archived);
+                          setSectionClass("");
+                        }}
+                        style={{
+                          padding: "4px 9px",
+                          borderRadius: 7,
+                          border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.35))",
+                          background: "transparent",
+                          color: "var(--ms-text-muted, #66564A)",
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Archive
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+              <label style={label}>
+                Section name
+                <input
+                  required
+                  maxLength={80}
+                  style={field}
+                  value={sectionName}
+                  onChange={(e) => setSectionName(e.target.value)}
+                  placeholder="Section A"
+                />
+              </label>
+            </div>
+            <button
+              style={{
+                ...button,
+                width: "100%",
+                marginTop: "auto",
+                opacity: saving || !sectionClass ? 0.55 : 1,
+                cursor: saving || !sectionClass ? "not-allowed" : "pointer",
+              }}
+              disabled={saving || !sectionClass}
+            >
+              <Plus size={15} /> Create section
             </button>
           </form>
         </div>
@@ -734,64 +1135,613 @@ export function AcademicOperationsPanel({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
+            flexWrap: "wrap",
             gap: 12,
           }}
         >
-          <h3 style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
-            <BookOpen size={18} /> Institution structure
+          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, display: "flex", alignItems: "center", gap: 8 }}>
+            <BookOpen size={18} style={{ color: "var(--theme-color-900)" }} /> Institution structure
           </h3>
-          <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 13 }}>
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 7,
+              fontSize: 12.5,
+              fontWeight: 600,
+              color: "var(--ms-text-muted, #66564A)",
+              padding: "5px 11px",
+              borderRadius: 999,
+              border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.3))",
+              background: "var(--theme-color-50, #FDF9F3)",
+              cursor: "pointer",
+            }}
+          >
             <input
               type="checkbox"
               checked={showArchived}
               onChange={(e) => setShowArchived(e.target.checked)}
+              style={{ accentColor: "var(--theme-color-900)" }}
             />{" "}
             Show archived
           </label>
         </div>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))",
-            gap: 12,
-            marginTop: 14,
-          }}
-        >
-          <StructureList
-            title="Departments"
-            readOnly={readOnly}
-            items={departments.filter((x) => showArchived || !x.is_archived)}
-            labelText={(x) => x.name}
-            onEdit={(x) => openDeptEditor(x as Department)}
-            onArchive={(x) => void archiveItem("department", x.id, x.is_archived)}
-          />
-          <StructureList
-            title="Classes / cohorts"
-            readOnly={readOnly}
-            items={classes.filter((x) => showArchived || !x.is_archived)}
-            labelText={(x) => [x.name, x.semester, x.session_year].filter(Boolean).join(" • ")}
-            onEdit={(x) => openClassEditor(x as AcademicClass)}
-            onArchive={(x) => void archiveItem("class", x.id, x.is_archived)}
-          />
-          <StructureList
-            title="Sections"
-            readOnly={readOnly}
-            items={sections.filter((x) => showArchived || !x.is_archived)}
-            labelText={(x) => {
-              const parent = classById((x as AcademicSection).class_id);
-              return parent ? x.name + " • " + parent.name : x.name;
-            }}
-            onEdit={(x) => openSectionEditor(x as AcademicSection)}
-            onArchive={(x) => void archiveItem("section", x.id, x.is_archived)}
-          />
-        </div>
+        {/* INTERACTIVE HIERARCHICAL TREE EXPLORER: Department → Year → Semester → Section → Students */}
+        {(() => {
+          const visibleDepts = departments.filter((x) => showArchived || !x.is_archived);
+          const visibleClasses = classes.filter((x) => showArchived || !x.is_archived);
+          const visibleSections = sections.filter((x) => showArchived || !x.is_archived);
+
+          const activeDeptObj = visibleDepts.find((d) => d.id === selectedDeptId) ?? null;
+          const deptClasses = activeDeptObj
+            ? visibleClasses.filter((c) => c.department_id === activeDeptObj.id)
+            : [];
+          const yearGroups = Array.from(new Set(deptClasses.map((c) => c.name))).sort(
+            sortByOrdinalThenAlpha,
+          );
+          const yearClasses = selectedYearKey
+            ? deptClasses
+                .filter((c) => c.name === selectedYearKey)
+                .sort((a, b) => sortByOrdinalThenAlpha(a.semester ?? "", b.semester ?? ""))
+            : [];
+          const semSections = selectedSemesterId
+            ? visibleSections.filter((s) => s.class_id === selectedSemesterId)
+            : [];
+          const sectionStudents = selectedSectionId
+            ? students.filter((st) => st.section_id === selectedSectionId)
+            : [];
+
+          const smallEditBtn: React.CSSProperties = {
+            padding: "3px 9px",
+            fontSize: 11,
+            fontWeight: 700,
+            borderRadius: 7,
+            cursor: "pointer",
+            background: "var(--ms-surface, #FFFFFF)",
+            color: "var(--ms-text-main, #241A14)",
+            border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.35))",
+          };
+          const smallArchiveBtn = (archived: boolean): React.CSSProperties => ({
+            padding: "3px 9px",
+            fontSize: 11,
+            fontWeight: 600,
+            borderRadius: 7,
+            cursor: "pointer",
+            background: archived ? "#047857" : "transparent",
+            color: archived ? "#FFFFFF" : "var(--ms-text-muted, #66564A)",
+            border: archived
+              ? "1px solid #047857"
+              : "1px solid var(--ms-border, rgba(196, 154, 108, 0.28))",
+          });
+
+          return (
+            <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 14 }}>
+              <p style={{ margin: 0, fontSize: 12.5, color: "var(--ms-text-muted, #66564A)" }}>
+                Click a <strong>Department</strong> → <strong>Year</strong> →{" "}
+                <strong>Semester</strong> → <strong>Section</strong> to inspect and edit every
+                level and see its enrolled students.
+              </p>
+
+              {/* Level 1: Department Cards */}
+              {visibleDepts.length === 0 ? (
+                <div style={{ padding: 18, textAlign: "center", color: "var(--ms-text-muted, #8C7A6A)", fontSize: 13 }}>
+                  No departments created yet. Use &ldquo;Add department&rdquo; above to get started.
+                </div>
+              ) : (
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                    gap: 10,
+                  }}
+                >
+                  {visibleDepts.map((dept) => {
+                    const isSelected = selectedDeptId === dept.id;
+                    const dClasses = visibleClasses.filter((c) => c.department_id === dept.id);
+                    const dYears = new Set(dClasses.map((c) => c.name)).size;
+                    const dStudents = students.filter((s) => s.department_id === dept.id).length;
+                    return (
+                      <div
+                        key={dept.id}
+                        style={{
+                          padding: "13px 14px",
+                          borderRadius: 12,
+                          border: isSelected
+                            ? "1.5px solid var(--theme-color-900)"
+                            : "1px solid var(--ms-border, rgba(196, 154, 108, 0.3))",
+                          background: isSelected
+                            ? "var(--theme-transparent, rgba(211, 84, 0, 0.06))"
+                            : "var(--theme-color-50, #FDF9F3)",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 8,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isSelected) {
+                              setSelectedDeptId(null);
+                              setSelectedYearKey(null);
+                              setSelectedSemesterId(null);
+                              setSelectedSectionId(null);
+                            } else {
+                              setSelectedDeptId(dept.id);
+                              setSelectedYearKey(null);
+                              setSelectedSemesterId(null);
+                              setSelectedSectionId(null);
+                            }
+                          }}
+                          style={{
+                            background: "none",
+                            border: "none",
+                            padding: 0,
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 8,
+                            textAlign: "left",
+                            width: "100%",
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: 14.5, fontWeight: 800, color: "var(--ms-text-main, #241A14)" }}>
+                              {dept.name}
+                              {dept.is_archived && (
+                                <span style={{ fontSize: 11, fontWeight: 500, marginLeft: 6, opacity: 0.7 }}>
+                                  (archived)
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: "var(--ms-text-muted, #66564A)", marginTop: 2 }}>
+                              {dYears} yr · {dClasses.length} sem · {dStudents} student(s)
+                            </div>
+                          </div>
+                          {isSelected ? (
+                            <ChevronDown size={16} color="var(--theme-color-900)" />
+                          ) : (
+                            <ChevronRight size={16} color="var(--ms-text-muted, #8C7A6A)" />
+                          )}
+                        </button>
+                        {!readOnly && (
+                          <div style={{ display: "flex", gap: 6 }}>
+                            <button type="button" style={smallEditBtn} onClick={() => openDeptEditor(dept)}>
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              style={smallArchiveBtn(dept.is_archived)}
+                              onClick={() => void archiveItem("department", dept.id, dept.is_archived)}
+                            >
+                              {dept.is_archived ? "Restore" : "Archive"}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Level 2: Years inside Selected Department */}
+              {activeDeptObj && (
+                <div
+                  style={{
+                    padding: 14,
+                    borderRadius: 12,
+                    border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.3))",
+                    background: "var(--ms-surface, #FFFFFF)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ fontSize: 13, fontWeight: 800, color: "var(--ms-text-main, #241A14)" }}>
+                    {activeDeptObj.name} › Academic Years ({yearGroups.length})
+                  </div>
+                  {yearGroups.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 12.5, color: "var(--ms-text-muted, #8C7A6A)" }}>
+                      No years configured under {activeDeptObj.name} yet.
+                    </p>
+                  ) : (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                      {yearGroups.map((yr) => {
+                        const yrSelected = selectedYearKey === yr;
+                        const semCount = deptClasses.filter((c) => c.name === yr).length;
+                        return (
+                          <button
+                            key={yr}
+                            type="button"
+                            onClick={() => {
+                              setSelectedYearKey(yrSelected ? null : yr);
+                              setSelectedSemesterId(null);
+                              setSelectedSectionId(null);
+                            }}
+                            style={{
+                              padding: "8px 14px",
+                              borderRadius: 10,
+                              cursor: "pointer",
+                              border: yrSelected
+                                ? "1.5px solid var(--theme-color-900)"
+                                : "1px solid var(--ms-border, rgba(196, 154, 108, 0.35))",
+                              background: yrSelected
+                                ? "var(--theme-color-900)"
+                                : "var(--theme-color-50, #FDF9F3)",
+                              color: yrSelected ? "#FFFFFF" : "var(--ms-text-main, #241A14)",
+                              fontSize: 13,
+                              fontWeight: 700,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 8,
+                            }}
+                          >
+                            <span>{yr}</span>
+                            <span
+                              style={{
+                                fontSize: 11,
+                                opacity: 0.85,
+                                padding: "1px 6px",
+                                borderRadius: 999,
+                                background: yrSelected
+                                  ? "rgba(255,255,255,0.2)"
+                                  : "rgba(102,86,74,0.1)",
+                              }}
+                            >
+                              {semCount} sem
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Level 3: Semesters inside Selected Year */}
+                  {selectedYearKey && (
+                    <div
+                      style={{
+                        marginTop: 4,
+                        paddingTop: 12,
+                        borderTop: "1px solid var(--ms-border, rgba(196, 154, 108, 0.2))",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ fontSize: 13, fontWeight: 800, color: "var(--ms-text-main, #241A14)" }}>
+                        {selectedYearKey} › Semesters ({yearClasses.length})
+                      </div>
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+                          gap: 9,
+                        }}
+                      >
+                        {yearClasses.map((sem) => {
+                          const semSelected = selectedSemesterId === sem.id;
+                          const secCount = visibleSections.filter((s) => s.class_id === sem.id).length;
+                          const stCount = students.filter((s) => s.class_id === sem.id).length;
+                          return (
+                            <div
+                              key={sem.id}
+                              style={{
+                                padding: "10px 12px",
+                                borderRadius: 10,
+                                border: semSelected
+                                  ? "1.5px solid var(--theme-color-900)"
+                                  : "1px solid var(--ms-border, rgba(196, 154, 108, 0.28))",
+                                background: semSelected
+                                  ? "var(--theme-transparent, rgba(211, 84, 0, 0.06))"
+                                  : "var(--theme-color-50, #FDF9F3)",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 7,
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedSemesterId(semSelected ? null : sem.id);
+                                  setSelectedSectionId(null);
+                                }}
+                                style={{
+                                  background: "none",
+                                  border: "none",
+                                  padding: 0,
+                                  cursor: "pointer",
+                                  display: "flex",
+                                  justifyContent: "space-between",
+                                  alignItems: "center",
+                                  textAlign: "left",
+                                  width: "100%",
+                                }}
+                              >
+                                <div>
+                                  <div style={{ fontSize: 13.5, fontWeight: 800, color: "var(--ms-text-main, #241A14)" }}>
+                                    {sem.semester || sem.name}
+                                  </div>
+                                  <div style={{ fontSize: 11.5, color: "var(--ms-text-muted, #66564A)" }}>
+                                    {sem.session_year || "No session"} · {secCount}/{MAX_SECTIONS_PER_SEMESTER} sec · {stCount} student(s)
+                                  </div>
+                                </div>
+                                {semSelected ? (
+                                  <ChevronDown size={15} color="var(--theme-color-900)" />
+                                ) : (
+                                  <ChevronRight size={15} color="var(--ms-text-muted, #8C7A6A)" />
+                                )}
+                              </button>
+                              {!readOnly && (
+                                <div style={{ display: "flex", gap: 6 }}>
+                                  <button type="button" style={smallEditBtn} onClick={() => openClassEditor(sem)}>
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    style={smallArchiveBtn(sem.is_archived)}
+                                    onClick={() => void archiveItem("class", sem.id, sem.is_archived)}
+                                  >
+                                    {sem.is_archived ? "Restore" : "Archive"}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Level 4: Sections & Student Roster inside Selected Semester */}
+                  {selectedSemesterId && (
+                    <div
+                      style={{
+                        marginTop: 4,
+                        paddingTop: 12,
+                        borderTop: "1px solid var(--ms-border, rgba(196, 154, 108, 0.2))",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ fontSize: 13, fontWeight: 800, color: "var(--ms-text-main, #241A14)" }}>
+                        Sections ({semSections.length} / {MAX_SECTIONS_PER_SEMESTER} max)
+                      </div>
+                      {semSections.length === 0 ? (
+                        <p style={{ margin: 0, fontSize: 12.5, color: "var(--ms-text-muted, #8C7A6A)" }}>
+                          No sections added to this semester yet. Use &ldquo;Add section&rdquo; above.
+                        </p>
+                      ) : (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                          {semSections.map((sec) => {
+                            const secSelected = selectedSectionId === sec.id;
+                            const count = students.filter((st) => st.section_id === sec.id).length;
+                            return (
+                              <div
+                                key={sec.id}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 8,
+                                  padding: "7px 10px",
+                                  borderRadius: 10,
+                                  border: secSelected
+                                    ? "1.5px solid var(--theme-color-900)"
+                                    : "1px solid var(--ms-border, rgba(196, 154, 108, 0.3))",
+                                  background: secSelected
+                                    ? "var(--theme-transparent, rgba(211, 84, 0, 0.08))"
+                                    : "var(--theme-color-50, #FDF9F3)",
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedSectionId(secSelected ? null : sec.id)}
+                                  style={{
+                                    background: "none",
+                                    border: "none",
+                                    padding: 0,
+                                    cursor: "pointer",
+                                    fontSize: 13,
+                                    fontWeight: 800,
+                                    color: "var(--ms-text-main, #241A14)",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                  }}
+                                >
+                                  <span>{sec.name}</span>
+                                  <span style={{ fontSize: 11, fontWeight: 600, color: "var(--ms-text-muted, #66564A)" }}>
+                                    ({count} student{count === 1 ? "" : "s"})
+                                  </span>
+                                </button>
+                                {!readOnly && (
+                                  <>
+                                    <button type="button" style={smallEditBtn} onClick={() => openSectionEditor(sec)}>
+                                      Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      style={smallArchiveBtn(sec.is_archived)}
+                                      onClick={() => void archiveItem("section", sec.id, sec.is_archived)}
+                                    >
+                                      {sec.is_archived ? "Restore" : "Archive"}
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {selectedSectionId && (
+                        <div
+                          style={{
+                            marginTop: 4,
+                            padding: 12,
+                            borderRadius: 10,
+                            background: "var(--theme-color-50, #FDF9F3)",
+                            border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.25))",
+                          }}
+                        >
+                          <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 8 }}>
+                            Enrolled Students in {sectionNameById(selectedSectionId)} ({sectionStudents.length})
+                          </div>
+                          {sectionStudents.length === 0 ? (
+                            <p style={{ margin: 0, fontSize: 12.5, color: "var(--ms-text-muted, #8C7A6A)" }}>
+                              No students assigned to this section yet.
+                            </p>
+                          ) : (
+                            <div style={{ display: "grid", gap: 6 }}>
+                              {sectionStudents.map((st) => (
+                                <div
+                                  key={st.id}
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    gap: 10,
+                                    padding: "7px 10px",
+                                    borderRadius: 8,
+                                    background: "var(--ms-surface, #FFFFFF)",
+                                    border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.2))",
+                                    fontSize: 12.5,
+                                  }}
+                                >
+                                  <div>
+                                    <strong>{st.full_name || "Unnamed"}</strong>{" "}
+                                    <span style={{ color: "var(--ms-text-muted, #8C7A6A)" }}>
+                                      · ID: {st.student_id || "—"}
+                                    </span>
+                                    <div style={{ fontSize: 11.5, color: "var(--ms-text-muted, #8C7A6A)" }}>
+                                      {st.email || "No email"}
+                                    </div>
+                                  </div>
+                                  <span
+                                    style={{
+                                      fontSize: 11,
+                                      fontWeight: 700,
+                                      padding: "2px 8px",
+                                      borderRadius: 999,
+                                      background:
+                                        st.admission_status === "approved"
+                                          ? "rgba(4, 120, 87, 0.12)"
+                                          : "rgba(217, 119, 6, 0.12)",
+                                      color: st.admission_status === "approved" ? "#047857" : "#B45309",
+                                      textTransform: "capitalize",
+                                    }}
+                                  >
+                                    {st.admission_status || "pending"}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
+      {/* PROFESSIONAL STUDENT DIRECTORY (Pop-out Pending Queue + Approved Tab) */}
       <div style={card}>
-        <h3 style={{ margin: "0 0 12px", display: "flex", alignItems: "center", gap: 8 }}>
-          <Users size={18} /> Student directory
-        </h3>
-        <label style={{ ...label, maxWidth: 440 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 12,
+            marginBottom: 14,
+          }}
+        >
+          <div>
+            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, display: "flex", alignItems: "center", gap: 8 }}>
+              <Users size={18} style={{ color: "var(--theme-color-900)" }} /> Student directory
+            </h3>
+            <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "var(--ms-text-muted, #8C7A6A)" }}>
+              Pending admission requests pop out first; approved students stay neatly organized in their own tab.
+            </p>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {(
+              [
+                { id: "pending", label: `Pending Review (${pendingStudents.length})` },
+                { id: "approved", label: `Approved (${approvedStudents.length})` },
+                { id: "all", label: `All (${students.length})` },
+              ] as const
+            ).map((tab) => {
+              const active = directoryTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setDirectoryTab(tab.id)}
+                  style={{
+                    padding: "6px 12px",
+                    borderRadius: 999,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    border: active
+                      ? "1.5px solid var(--theme-color-900)"
+                      : "1px solid var(--ms-border, rgba(196, 154, 108, 0.35))",
+                    background: active ? "var(--theme-color-900)" : "var(--theme-color-50, #FDF9F3)",
+                    color: active ? "#FFFFFF" : "var(--ms-text-main, #241A14)",
+                  }}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Highlighted Pending Queue Pop-Out Banner */}
+        {!readOnly && pendingStudents.length > 0 && directoryTab !== "pending" && (
+          <div
+            style={{
+              marginBottom: 12,
+              padding: "10px 14px",
+              borderRadius: 12,
+              background: "rgba(217, 119, 6, 0.09)",
+              border: "1px solid rgba(217, 119, 6, 0.3)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 10,
+              fontSize: 13,
+            }}
+          >
+            <span style={{ color: "#92400E", fontWeight: 700 }}>
+              {pendingStudents.length} student admission request(s) waiting for your approval.
+            </span>
+            <button
+              type="button"
+              onClick={() => setDirectoryTab("pending")}
+              style={{
+                padding: "5px 12px",
+                borderRadius: 8,
+                border: "none",
+                background: "#B45309",
+                color: "#FFFFFF",
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              Review Pending
+            </button>
+          </div>
+        )}
+
+        <label style={{ ...label, maxWidth: 420 }}>
           Search by name, email, or student ID
           <input
             style={field}
@@ -804,7 +1754,7 @@ export function AcademicOperationsPanel({
           <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 740 }}>
             <thead>
               <tr style={{ textAlign: "left", color: "var(--ms-text-muted, #66564A)", fontSize: 12 }}>
-                {["Student", "ID", "Academic group", "Admission", "Review"].map((x) => (
+                {["Student", "ID", "Academic group", "Status", "Action"].map((x) => (
                   <th
                     key={x}
                     style={{
@@ -818,7 +1768,7 @@ export function AcademicOperationsPanel({
               </tr>
             </thead>
             <tbody>
-              {visibleStudents.map((s) => {
+              {directoryStudents.map((s) => {
                 const c = classById(s.class_id);
                 const placement = [
                   deptName(s.department_id),
@@ -829,9 +1779,10 @@ export function AcademicOperationsPanel({
                 ]
                   .filter(Boolean)
                   .join(" • ");
+                const stStatus = s.admission_status || "pending";
                 return (
                   <tr key={s.id}>
-                    <td style={{ padding: 9, borderBottom: "1px solid var(--ms-border, #F1E8DD)" }}>
+                    <td style={{ padding: 10, borderBottom: "1px solid var(--ms-border, #F1E8DD)" }}>
                       <strong style={{ color: "var(--ms-text-main, inherit)" }}>
                         {s.full_name || "Name not set"}
                       </strong>
@@ -841,40 +1792,62 @@ export function AcademicOperationsPanel({
                     </td>
                     <td
                       style={{
-                        padding: 9,
+                        padding: 10,
                         borderBottom: "1px solid var(--ms-border, #F1E8DD)",
                         color: "var(--ms-text-main, inherit)",
+                        fontVariantNumeric: "tabular-nums",
                       }}
                     >
                       {s.student_id || "—"}
                     </td>
                     <td
                       style={{
-                        padding: 9,
+                        padding: 10,
                         borderBottom: "1px solid var(--ms-border, #F1E8DD)",
                         color: "var(--ms-text-muted, inherit)",
+                        fontSize: 13,
                       }}
                     >
                       {placement || "Placement not set"}
                     </td>
-                    <td
-                      style={{
-                        padding: 9,
-                        borderBottom: "1px solid var(--ms-border, #F1E8DD)",
-                        color: "var(--ms-text-main, inherit)",
-                      }}
-                    >
-                      {s.admission_status || "pending"}
+                    <td style={{ padding: 10, borderBottom: "1px solid var(--ms-border, #F1E8DD)" }}>
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          padding: "2px 9px",
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          textTransform: "capitalize",
+                          background:
+                            stStatus === "approved"
+                              ? "rgba(4, 120, 87, 0.12)"
+                              : stStatus === "rejected"
+                                ? "rgba(185, 28, 28, 0.1)"
+                                : "rgba(217, 119, 6, 0.14)",
+                          color:
+                            stStatus === "approved"
+                              ? "#047857"
+                              : stStatus === "rejected"
+                                ? "#B91C1C"
+                                : "#B45309",
+                        }}
+                      >
+                        {stStatus === "approved" && <CheckCircle2 size={12} />}
+                        {stStatus}
+                      </span>
                     </td>
-                    <td style={{ padding: 9, borderBottom: "1px solid var(--ms-border, #F1E8DD)" }}>
-                      {s.admission_status === "pending" ? (
+                    <td style={{ padding: 10, borderBottom: "1px solid var(--ms-border, #F1E8DD)" }}>
+                      {stStatus === "pending" ? (
                         readOnly ? (
                           "Awaiting admin review"
                         ) : (
                           <div style={{ display: "flex", gap: 6 }}>
                             <button
                               type="button"
-                              style={{ ...button, padding: "6px 8px" }}
+                              style={{ ...button, height: 32, padding: "0 12px", fontSize: 12, background: "#047857" }}
                               disabled={reviewingStudentId === s.id}
                               onClick={() => void reviewAdmission(s.id, "approved")}
                             >
@@ -882,7 +1855,7 @@ export function AcademicOperationsPanel({
                             </button>
                             <button
                               type="button"
-                              style={{ ...button, padding: "6px 8px", background: "#9F2D16" }}
+                              style={{ ...button, height: 32, padding: "0 12px", fontSize: 12, background: "#B91C1C" }}
                               disabled={reviewingStudentId === s.id}
                               onClick={() => void reviewAdmission(s.id, "rejected")}
                             >
@@ -891,23 +1864,27 @@ export function AcademicOperationsPanel({
                           </div>
                         )
                       ) : (
-                        "—"
+                        <span style={{ fontSize: 12, color: "var(--ms-text-muted, #8C7A6A)" }}>
+                          Verified
+                        </span>
                       )}
                     </td>
                   </tr>
                 );
               })}
-              {!loading && visibleStudents.length === 0 && (
+              {!loading && directoryStudents.length === 0 && (
                 <tr>
                   <td
                     colSpan={5}
                     style={{
-                      padding: 18,
+                      padding: 20,
                       color: "var(--ms-text-dim, #8C7A6A)",
                       textAlign: "center",
                     }}
                   >
-                    No students found for this institution yet.
+                    {directoryTab === "pending"
+                      ? "All caught up! No pending admission requests."
+                      : "No students found matching your filter."}
                   </td>
                 </tr>
               )}
@@ -981,8 +1958,16 @@ export function AcademicOperationsPanel({
               onChange={(key, value) => setFeeScope((s) => updateScope(s, key, value))}
             />
             <p style={{ margin: 0, color: "var(--ms-text-dim, #8C7A6A)", fontSize: 12 }}>
-              Target: {scopeLabel(feeScope)}. Approved & newly placed students in this scope receive
-              this fee automatically.
+              Target: <strong style={{ color: "var(--ms-text-main, #241A14)" }}>{scopeLabel(feeScope)}</strong>{" "}
+              ·{" "}
+              <span
+                style={{
+                  fontWeight: 700,
+                  color: feeTargetStudents.length > 0 ? "#047857" : "#B45309",
+                }}
+              >
+                Matches {feeTargetStudents.length} approved student(s)
+              </span>
             </p>
             <button
               type="submit"
@@ -1047,7 +2032,16 @@ export function AcademicOperationsPanel({
                 onChange={(key, value) => setAlertScope((s) => updateScope(s, key, value))}
               />
               <p style={{ margin: 0, color: "var(--ms-text-dim, #8C7A6A)", fontSize: 12 }}>
-                Target: {scopeLabel(alertScope)}.
+                Target: <strong style={{ color: "var(--ms-text-main, #241A14)" }}>{scopeLabel(alertScope)}</strong>{" "}
+                ·{" "}
+                <span
+                  style={{
+                    fontWeight: 700,
+                    color: alertTargetStudents.length > 0 ? "#047857" : "#B45309",
+                  }}
+                >
+                  Matches {alertTargetStudents.length} approved student(s)
+                </span>
               </p>
               <button
                 type="submit"
@@ -1080,29 +2074,74 @@ export function AcademicOperationsPanel({
           )}
 
           <div style={card}>
-            <h3 style={{ margin: "0 0 10px", color: "var(--ms-text-main, inherit)" }}>Recent alerts</h3>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+              <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 800, color: "var(--ms-text-main, inherit)" }}>
+                Recent alerts
+              </h3>
+              <span style={{ fontSize: 11.5, color: "var(--ms-text-muted, #8C7A6A)" }}>
+                Click any alert to inspect
+              </span>
+            </div>
             {(alertQ.data ?? []).length === 0 ? (
-              <p style={{ margin: 0, color: "var(--ms-text-dim, #8C7A6A)" }}>No alerts have been sent.</p>
+              <p style={{ margin: 0, color: "var(--ms-text-dim, #8C7A6A)", fontSize: 13 }}>
+                No alerts have been sent yet.
+              </p>
             ) : (
-              <ul style={{ listStyle: "none", display: "grid", gap: 9, margin: 0, padding: 0 }}>
+              <div style={{ display: "grid", gap: 8 }}>
                 {(alertQ.data ?? []).map((x) => (
-                  <li
+                  <button
                     key={x.id}
+                    type="button"
+                    onClick={() => setSelectedAlert(x as AnnouncementItem)}
                     style={{
-                      borderTop: "1px solid var(--ms-border, #F1E8DD)",
-                      paddingTop: 8,
+                      width: "100%",
+                      textAlign: "left",
+                      padding: "11px 13px",
+                      borderRadius: 11,
+                      border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.25))",
+                      background: "var(--theme-color-50, #FDF9F3)",
+                      cursor: "pointer",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 4,
                     }}
                   >
-                    <strong style={{ color: "var(--ms-text-main, inherit)" }}>{x.title}</strong>
-                    <p style={{ margin: "4px 0", fontSize: 13, color: "var(--ms-text-muted, #66564A)" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                      <strong style={{ fontSize: 13.5, color: "var(--ms-text-main, #241A14)" }}>
+                        {x.title}
+                      </strong>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          padding: "2px 8px",
+                          borderRadius: 999,
+                          background: "rgba(4, 120, 87, 0.12)",
+                          color: "#047857",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {x.recipient_count} recipient(s)
+                      </span>
+                    </div>
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: 12.5,
+                        color: "var(--ms-text-muted, #66564A)",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
                       {x.body}
                     </p>
-                    <small style={{ color: "var(--ms-text-dim, #8C7A6A)" }}>
-                      {x.recipient_count} recipients • {new Date(x.created_at).toLocaleString()}
+                    <small style={{ color: "var(--ms-text-dim, #8C7A6A)", fontSize: 11 }}>
+                      {new Date(x.created_at).toLocaleString()} · View details →
                     </small>
-                  </li>
+                  </button>
                 ))}
-              </ul>
+              </div>
             )}
           </div>
         </div>
@@ -1135,38 +2174,115 @@ export function AcademicOperationsPanel({
               boxShadow: "0 20px 45px rgba(0,0,0,0.5)",
             }}
           >
-            <h3 style={{ margin: 0, color: "var(--ms-text-main, inherit)" }}>Edit {editor.kind}</h3>
-            <label style={label}>
-              Name
-              <input
-                required
-                maxLength={100}
-                style={field}
-                value={editor.name}
-                onChange={(e) => setEditor({ ...editor, name: e.target.value })}
-              />
-            </label>
-            {editor.kind === "class" && (
+            <h3 style={{ margin: 0, color: "var(--ms-text-main, inherit)" }}>
+              Edit {editor.kind === "class" ? "Semester Cohort" : editor.kind}
+            </h3>
+            {editor.kind === "class" ? (
               <>
                 <label style={label}>
-                  Semester / term
-                  <input
-                    maxLength={40}
+                  Department
+                  <select
+                    style={field}
+                    value={editor.departmentId}
+                    onChange={(e) => setEditor({ ...editor, departmentId: e.target.value })}
+                  >
+                    <option value="">General (Institution-wide)</option>
+                    {activeDepts.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label style={label}>
+                  Academic Year
+                  <select
+                    required
+                    style={field}
+                    value={editor.name}
+                    onChange={(e) => setEditor({ ...editor, name: e.target.value })}
+                  >
+                    {!YEAR_OPTIONS.includes(editor.name as (typeof YEAR_OPTIONS)[number]) &&
+                      editor.name && <option value={editor.name}>{editor.name} (current)</option>}
+                    {YEAR_OPTIONS.map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label style={label}>
+                  Semester / Term
+                  <select
                     style={field}
                     value={editor.semester}
                     onChange={(e) => setEditor({ ...editor, semester: e.target.value })}
-                  />
+                  >
+                    <option value="">None</option>
+                    {!SEMESTER_OPTIONS.includes(
+                      editor.semester as (typeof SEMESTER_OPTIONS)[number],
+                    ) &&
+                      editor.semester && (
+                        <option value={editor.semester}>{editor.semester} (current)</option>
+                      )}
+                    {SEMESTER_OPTIONS.map((sem) => (
+                      <option key={sem} value={sem}>
+                        {sem}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label style={label}>
                   Session
-                  <input
-                    maxLength={40}
+                  <select
                     style={field}
                     value={editor.sessionYear}
                     onChange={(e) => setEditor({ ...editor, sessionYear: e.target.value })}
-                  />
+                  >
+                    <option value="">None</option>
+                    {!SESSION_OPTIONS.includes(
+                      editor.sessionYear as (typeof SESSION_OPTIONS)[number],
+                    ) &&
+                      editor.sessionYear && (
+                        <option value={editor.sessionYear}>{editor.sessionYear} (current)</option>
+                      )}
+                    {SESSION_OPTIONS.map((ses) => (
+                      <option key={ses} value={ses}>
+                        {ses}
+                      </option>
+                    ))}
+                  </select>
                 </label>
               </>
+            ) : (
+              <label style={label}>
+                Name
+                <input
+                  required
+                  maxLength={100}
+                  style={field}
+                  value={editor.name}
+                  onChange={(e) => setEditor({ ...editor, name: e.target.value })}
+                />
+              </label>
+            )}
+            {editor.kind === "section" && (
+              <label style={label}>
+                Parent Year / Semester
+                <select
+                  style={field}
+                  value={editor.classId}
+                  onChange={(e) => setEditor({ ...editor, classId: e.target.value })}
+                >
+                  {activeClasses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {[deptName(c.department_id) || "General", c.name, c.semester, c.session_year]
+                        .filter(Boolean)
+                        .join(" › ")}
+                    </option>
+                  ))}
+                </select>
+              </label>
             )}
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <button
@@ -1186,6 +2302,90 @@ export function AcademicOperationsPanel({
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* ALERT DETAIL POP-OUT MODAL */}
+      {selectedAlert && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Alert details"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            background: "rgba(0, 0, 0, 0.6)",
+            backdropFilter: "blur(4px)",
+            display: "grid",
+            placeItems: "center",
+            padding: 18,
+          }}
+          onClick={(e) => e.target === e.currentTarget && setSelectedAlert(null)}
+        >
+          <div
+            style={{
+              ...card,
+              width: "min(100%, 480px)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+              boxShadow: "0 20px 50px rgba(0, 0, 0, 0.35)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Bell size={18} color="var(--theme-color-900)" />
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>{selectedAlert.title}</h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Close alert details"
+                onClick={() => setSelectedAlert(null)}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "var(--ms-text-muted, #66564A)",
+                  cursor: "pointer",
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 12 }}>
+              <span
+                style={{
+                  padding: "3px 10px",
+                  borderRadius: 999,
+                  background: "rgba(4, 120, 87, 0.12)",
+                  color: "#047857",
+                  fontWeight: 700,
+                }}
+              >
+                Delivered to {selectedAlert.recipient_count} student(s)
+              </span>
+              <span style={{ color: "var(--ms-text-muted, #8C7A6A)", alignSelf: "center" }}>
+                {new Date(selectedAlert.created_at).toLocaleString()}
+              </span>
+            </div>
+            <div
+              style={{
+                padding: "12px 14px",
+                borderRadius: 12,
+                background: "var(--theme-color-50, #FDF9F3)",
+                border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.3))",
+                fontSize: 13.5,
+                lineHeight: 1.55,
+                whiteSpace: "pre-wrap",
+              }}
+            >
+              {selectedAlert.body}
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <button type="button" style={button} onClick={() => setSelectedAlert(null)}>
+                Close
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </section>
@@ -1229,9 +2429,23 @@ function StructureList<T extends { id: string; is_archived: boolean }>({
           borderBottom: "1px solid var(--ms-border, rgba(196,154,108,.2))",
         }}
       >
-        <strong style={{ color: "var(--ms-text-main, #241A14)", fontSize: 14 }}>
-          {title} ({items.length})
+        <strong style={{ color: "var(--ms-text-main, #241A14)", fontSize: 13.5, fontWeight: 800 }}>
+          {title}
         </strong>
+        <span
+          style={{
+            fontSize: 11,
+            fontWeight: 700,
+            color: "var(--ms-text-muted, #66564A)",
+            background: "var(--ms-surface, #FFFFFF)",
+            border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.25))",
+            padding: "2px 8px",
+            borderRadius: 999,
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {items.length}
+        </span>
       </div>
       {items.length === 0 ? (
         <p style={{ color: "var(--ms-text-dim, #8C7A6A)", fontSize: 13, margin: "8px 0" }}>
@@ -1287,10 +2501,19 @@ function StructureList<T extends { id: string; is_archived: boolean }>({
                 )}
               </span>
               {!readOnly && (
-                <span style={{ display: "flex", gap: 5, flexShrink: 0 }}>
+                <span style={{ display: "flex", gap: 6, flexShrink: 0 }}>
                   <button
                     type="button"
-                    style={{ ...button, padding: "4px 8px", fontSize: 11 }}
+                    style={{
+                      padding: "4px 10px",
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      borderRadius: 7,
+                      cursor: "pointer",
+                      background: "var(--theme-color-50, #FDF9F3)",
+                      color: "var(--ms-text-main, #241A14)",
+                      border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.35))",
+                    }}
                     onClick={() => onEdit(x)}
                   >
                     Edit
@@ -1298,18 +2521,16 @@ function StructureList<T extends { id: string; is_archived: boolean }>({
                   <button
                     type="button"
                     style={{
-                      ...button,
-                      padding: "4px 8px",
-                      fontSize: 11,
-                      background: x.is_archived
-                        ? "#047857"
-                        : "var(--ms-surface, #66564A)",
-                      color: x.is_archived
-                        ? "#ffffff"
-                        : "var(--ms-text-main, #ffffff)",
+                      padding: "4px 10px",
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      borderRadius: 7,
+                      cursor: "pointer",
+                      background: x.is_archived ? "#047857" : "transparent",
+                      color: x.is_archived ? "#FFFFFF" : "var(--ms-text-muted, #66564A)",
                       border: x.is_archived
-                        ? "none"
-                        : "1px solid var(--ms-border, rgba(196,154,108,.35))",
+                        ? "1px solid #047857"
+                        : "1px solid var(--ms-border, rgba(196, 154, 108, 0.28))",
                     }}
                     onClick={() => onArchive(x)}
                   >
@@ -1338,17 +2559,32 @@ function ScopeFields({
   sections: AcademicSection[];
   onChange: (key: keyof Scope, value: string) => void;
 }) {
-  const cohorts = classes.filter(
-    (x) => !scope.departmentId || x.department_id === scope.departmentId,
-  );
+  const cohorts = classes
+    .filter((x) => !scope.departmentId || x.department_id === scope.departmentId)
+    .sort((a, b) => {
+      const yrCmp = sortByOrdinalThenAlpha(a.name, b.name);
+      return yrCmp !== 0 ? yrCmp : sortByOrdinalThenAlpha(a.semester ?? "", b.semester ?? "");
+    });
   const classSections = sections.filter((x) => !scope.classId || x.class_id === scope.classId);
+  const selectedCohort = scope.classId ? cohorts.find((x) => x.id === scope.classId) : undefined;
   const sessions = Array.from(
-    new Set(cohorts.map((x) => x.session_year).filter(Boolean)),
-  ) as string[];
-  const semesters = Array.from(new Set(cohorts.map((x) => x.semester).filter(Boolean))) as string[];
+    new Set(
+      (selectedCohort ? [selectedCohort] : cohorts)
+        .map((x) => x.session_year)
+        .filter((v): v is string => Boolean(v)),
+    ),
+  ).sort();
+  const semesters = Array.from(
+    new Set(
+      (selectedCohort ? [selectedCohort] : cohorts)
+        .map((x) => x.semester)
+        .filter((v): v is string => Boolean(v)),
+    ),
+  ).sort(sortByOrdinalThenAlpha);
+
   return (
     <div
-      style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 8 }}
+      style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 8 }}
     >
       <label style={label}>
         Department
@@ -1366,7 +2602,7 @@ function ScopeFields({
         </select>
       </label>
       <label style={label}>
-        Class / cohort
+        Year / Semester
         <select
           style={field}
           value={scope.classId}
@@ -1402,6 +2638,7 @@ function ScopeFields({
           style={field}
           value={scope.sessionYear}
           onChange={(e) => onChange("sessionYear", e.target.value)}
+          disabled={Boolean(selectedCohort?.session_year)}
         >
           <option value="">All sessions</option>
           {sessions.map((x) => (
@@ -1417,6 +2654,7 @@ function ScopeFields({
           style={field}
           value={scope.semester}
           onChange={(e) => onChange("semester", e.target.value)}
+          disabled={Boolean(selectedCohort?.semester)}
         >
           <option value="">All semesters</option>
           {semesters.map((x) => (

@@ -1,213 +1,212 @@
 /**
- * Neo Cash AI — SSLCommerz IPN / Server-Only Functions
- *
- * This file is SERVER-ONLY. It must never be imported by client-side modules.
- * Only import from API route handlers (src/routes/api/**).
- *
- * Contains:
- *   - handleIPNValidation: Validates IPN payloads from SSLCommerz and settles transactions in DB
+ * Server-only aamarPay callback verification and payment settlement.
+ * The provider's browser callback is treated only as a lookup hint. Settlement
+ * requires a successful server-to-server transaction lookup and a DB session
+ * whose amount, currency, owner, and merchant transaction ID all match.
  */
 
 import type { PaymentPurpose } from "./sslcommerz.functions";
 
-const SSLCZ_VALIDATE_URL = "https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php";
+const AAMARPAY_SANDBOX_VERIFY_URL = "https://sandbox.aamarpay.com/api/v1/trxcheck/request.php";
+const AAMARPAY_LIVE_VERIFY_URL = "https://secure.aamarpay.com/api/v1/trxcheck/request.php";
 
-function getSslczConfig() {
+function getAamarPayConfig() {
+  const sandbox = (process.env["AAMARPAY_SANDBOX"] ?? "true") !== "false";
   return {
-    store_id: process.env["SSLCOMMERZ_STORE_ID"] ?? "testbox",
-    store_pass: process.env["SSLCOMMERZ_STORE_PASS"] ?? "qwerty",
+    storeId: process.env["AAMARPAY_STORE_ID"] ?? "aamarpaytest",
+    signatureKey: process.env["AAMARPAY_SIGNATURE_KEY"] ?? "dbb74894e82415a2f7ff0ec3a97e4183",
+    verifyUrl: sandbox ? AAMARPAY_SANDBOX_VERIFY_URL : AAMARPAY_LIVE_VERIFY_URL,
   };
 }
 
+type AamarPayTransaction = {
+  mer_txnid?: string;
+  store_id?: string;
+  amount?: string;
+  amount_bdt?: string;
+  pay_status?: string;
+  status_code?: string;
+  currency?: string;
+  currency_merchant?: string;
+  pg_txnid?: string;
+  bank_trxid?: string;
+  payment_type?: string;
+  payment_processor?: string;
+};
+
+function callbackTransactionId(body: Record<string, string>) {
+  return body["tran_id"] || body["mer_txnid"] || body["request_id"] || "";
+}
+
 /**
- * Validates the IPN payload against SSLCommerz's validation API,
- * then settles the transaction in the database.
- * This runs as service_role (no user session).
- *
- * MUST be called only from server-side API route handlers.
+ * Verify the transaction with aamarPay and settle its matching DB session.
+ * When expectedUserId is provided, the lookup is restricted to that owner.
  */
-export async function handleIPNValidation(
+export async function handleAamarPayValidation(
   body: Record<string, string>,
+  expectedUserId?: string,
 ): Promise<{ settled: boolean; error?: string }> {
+  const tranId = callbackTransactionId(body);
+  if (!tranId || tranId.length > 64) {
+    return { settled: false, error: "Missing or invalid merchant transaction ID." };
+  }
+
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabaseAdmin as any;
-  const cfg = getSslczConfig();
+  let sessionQuery = db.from("sslcommerz_sessions").select("*").eq("tran_id", tranId);
+  if (expectedUserId) sessionQuery = sessionQuery.eq("user_id", expectedUserId);
+  const { data: session, error: sessionLookupError } = await sessionQuery.maybeSingle();
 
-  const { val_id, tran_id, status: ipnStatus } = body;
-
-  if (!val_id || !tran_id) {
-    return { settled: false, error: "Missing val_id or tran_id in IPN" };
+  if (sessionLookupError || !session) {
+    return { settled: false, error: "Payment session not found." };
+  }
+  if (session.status === "validated") return { settled: true };
+  if (session.status === "refunded" || session.status === "cancelled") {
+    return { settled: false, error: "Payment session is no longer payable." };
   }
 
-  // Only process VALID status from SSLCommerz
-  if (ipnStatus !== "VALID" && ipnStatus !== "VALIDATED") {
-    await db
-      .from("sslcommerz_sessions")
-      .update({
-        status: ipnStatus === "CANCELLED" ? "cancelled" : "failed",
-        ipn_received_at: new Date().toISOString(),
-        ipn_raw: body,
-      })
-      .eq("tran_id", tran_id);
-    return { settled: false, error: `IPN status: ${ipnStatus}` };
+  const cfg = getAamarPayConfig();
+  const verifyUrl = new URL(cfg.verifyUrl);
+  verifyUrl.searchParams.set("request_id", tranId);
+  verifyUrl.searchParams.set("store_id", cfg.storeId);
+  verifyUrl.searchParams.set("signature_key", cfg.signatureKey);
+  verifyUrl.searchParams.set("type", "json");
+
+  let verified: AamarPayTransaction;
+  try {
+    const response = await fetch(verifyUrl, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok)
+      return { settled: false, error: "Payment provider verification is unavailable." };
+    verified = (await response.json()) as AamarPayTransaction;
+  } catch {
+    // A timeout or network error must leave the session retryable and unpaid.
+    return { settled: false, error: "Payment provider verification is unavailable." };
   }
 
-  // Double-check with SSLCommerz validation API
-  const validateUrl = new URL(SSLCZ_VALIDATE_URL);
-  validateUrl.searchParams.set("val_id", val_id);
-  validateUrl.searchParams.set("store_id", cfg.store_id);
-  validateUrl.searchParams.set("store_pass", cfg.store_pass);
-  validateUrl.searchParams.set("format", "json");
-
-  const validateRes = await fetch(validateUrl.toString());
-  const validated = (await validateRes.json()) as {
-    status: string;
-    store_amount: string;
-    card_type: string;
-    value_a: string; // user_id
-    value_b: string; // institution_id
-    value_c: string; // purpose
-    value_d: string; // fee_id
-    tran_id: string;
-    currency_amount: string;
-    currency_type: string;
-  };
-
-  if (validated.status !== "VALID" && validated.status !== "VALIDATED") {
-    await db
-      .from("sslcommerz_sessions")
-      .update({ status: "failed", ipn_received_at: new Date().toISOString(), ipn_raw: body })
-      .eq("tran_id", tran_id);
-    return { settled: false, error: "Validation failed at SSLCommerz" };
+  const payStatus = verified.pay_status?.trim().toLowerCase();
+  const isSuccessful = verified.status_code === "2" && payStatus === "successful";
+  if (!isSuccessful) {
+    if (payStatus === "failed" || payStatus === "cancelled") {
+      await db
+        .from("sslcommerz_sessions")
+        .update({
+          status: payStatus === "cancelled" ? "cancelled" : "failed",
+          ipn_received_at: new Date().toISOString(),
+          ipn_raw: {
+            provider: "aamarPay",
+            status_code: verified.status_code,
+            pay_status: verified.pay_status,
+          },
+        })
+        .eq("tran_id", tranId);
+    }
+    return { settled: false, error: "The payment provider has not confirmed this transaction." };
   }
 
-  // Retrieve our session record
-  const { data: session } = await db
-    .from("sslcommerz_sessions")
-    .select("*")
-    .eq("tran_id", tran_id)
-    .single();
+  const reportedStoreId = verified.store_id;
+  const reportedTranId = verified.mer_txnid;
+  const currency = (verified.currency_merchant || verified.currency || "").toUpperCase();
+  const paidAmount = Number(verified.amount_bdt || verified.amount);
+  const expectedAmount = Number(session.amount);
 
-  if (!session) {
-    return { settled: false, error: "Session not found in DB" };
+  if (reportedStoreId !== cfg.storeId) {
+    return { settled: false, error: "Payment provider store mismatch." };
   }
-  if (session.status === "validated") {
-    return { settled: true }; // already processed — idempotent
+  if (reportedTranId !== tranId) {
+    return { settled: false, error: "Payment provider transaction ID mismatch." };
+  }
+  if (currency !== "BDT") {
+    return { settled: false, error: "Payment currency mismatch." };
+  }
+  if (
+    !Number.isFinite(paidAmount) ||
+    paidAmount <= 0 ||
+    Math.abs(paidAmount - expectedAmount) > 0.01
+  ) {
+    return { settled: false, error: "Payment amount does not match the session." };
   }
 
   const userId = session.user_id as string;
   const institutionId = session.institution_id as string;
-  const amount = session.amount as number;
   const purpose = session.purpose as PaymentPurpose;
   const feeId = session.fee_id as string | null;
-  const storeAmount = parseFloat(validated.currency_amount || validated.store_amount);
-  const cardType = validated.card_type;
+  const providerRef = verified.pg_txnid || verified.bank_trxid || tranId;
+  const paymentMethod = verified.payment_type || verified.payment_processor || "aamarPay";
 
-  if (isNaN(storeAmount) || storeAmount <= 0) {
-    await db
-      .from("sslcommerz_sessions")
-      .update({ status: "failed", ipn_received_at: new Date().toISOString(), ipn_raw: body })
-      .eq("tran_id", tran_id);
-    return { settled: false, error: "Invalid gateway amount" };
-  }
-
-  if (validated.tran_id !== tran_id) {
-    await db
-      .from("sslcommerz_sessions")
-      .update({ status: "failed", ipn_received_at: new Date().toISOString(), ipn_raw: body })
-      .eq("tran_id", tran_id);
-    return { settled: false, error: "Transaction ID mismatch from gateway" };
-  }
-
-  if (validated.currency_type && validated.currency_type !== "BDT") {
-    await db
-      .from("sslcommerz_sessions")
-      .update({ status: "failed", ipn_received_at: new Date().toISOString(), ipn_raw: body })
-      .eq("tran_id", tran_id);
-    return { settled: false, error: "Currency mismatch from gateway" };
-  }
-
-  if (Math.abs(storeAmount - amount) > 0.01) {
-    await db
-      .from("sslcommerz_sessions")
-      .update({ status: "failed", ipn_received_at: new Date().toISOString(), ipn_raw: body })
-      .eq("tran_id", tran_id);
-    return { settled: false, error: "Gateway amount does not match session amount" };
-  }
-
-  let txnId: string | null = null;
-  let rpcError = null;
+  let transactionId: string | null = null;
+  let settlementError: { message?: string } | null = null;
 
   if (purpose === "fee_payment" && feeId) {
     const { data, error } = await db.rpc("pay_fee_from_gateway", {
       p_user_id: userId,
       p_fee_id: feeId,
       p_institution_id: institutionId,
-      p_amount: storeAmount,
-      p_tran_id: tran_id,
-      p_val_id: val_id,
-      p_card_type: cardType,
+      p_amount: expectedAmount,
+      p_tran_id: tranId,
+      p_val_id: providerRef,
+      p_card_type: paymentMethod,
     });
-    txnId = data;
-    rpcError = error;
+    transactionId = data;
+    settlementError = error;
   } else if (purpose === "wallet_topup") {
     const { data, error } = await db.rpc("credit_wallet_after_payment", {
       p_user_id: userId,
       p_institution_id: institutionId,
-      p_amount: storeAmount,
-      p_tran_id: tran_id,
-      p_val_id: val_id,
-      p_card_type: cardType,
+      p_amount: expectedAmount,
+      p_tran_id: tranId,
+      p_val_id: providerRef,
+      p_card_type: paymentMethod,
     });
-    txnId = data;
-    rpcError = error;
+    transactionId = data;
+    settlementError = error;
   } else {
-    return { settled: false, error: "Invalid purpose" };
+    return { settled: false, error: "Invalid payment purpose." };
   }
 
-  if (rpcError) {
-    console.error("[IPN] Settlement RPC error:", rpcError);
-    return { settled: false, error: "Failed to settle payment in database." };
+  if (settlementError) {
+    console.error("[aamarPay] Settlement RPC failed.");
+    return { settled: false, error: "Failed to settle the verified payment." };
   }
 
-  // Push notification to user BEFORE validating the session.
-  // This ensures that if notification fails, the gateway will retry,
-  // the RPC will handle idempotency, and the notification can be retried.
-  const { error: notifError } = await db.from("notifications").insert({
-    user_id: userId,
-    title: purpose === "fee_payment" ? "Fee Payment Confirmed" : "Wallet Top-up Confirmed",
-    body: `Your payment of ৳${storeAmount.toLocaleString()} was successful (Ref: ${tran_id}).`,
-    type: "payment",
-    is_read: false,
-    entity_type: "transaction",
-    entity_id: txnId,
-  });
-
-  if (notifError) {
-    console.error("[IPN] Notification insertion error:", notifError);
-    return { settled: false, error: "Failed to create settlement notification." };
-  }
-
-  // Mark session as validated
   const { error: sessionError } = await db
     .from("sslcommerz_sessions")
     .update({
       status: "validated",
-      val_id,
-      bank_tran_id: body["bank_tran_id"] ?? null,
-      card_type: cardType,
-      store_amount: storeAmount,
+      val_id: providerRef,
+      bank_tran_id: verified.bank_trxid ?? null,
+      card_type: paymentMethod,
+      store_amount: paidAmount,
       ipn_received_at: new Date().toISOString(),
-      ipn_raw: body,
-      transaction_id: txnId,
+      ipn_raw: {
+        provider: "aamarPay",
+        status_code: verified.status_code,
+        pay_status: verified.pay_status,
+      },
+      transaction_id: transactionId,
     })
-    .eq("tran_id", tran_id);
+    .eq("tran_id", tranId);
 
   if (sessionError) {
-    console.error("[IPN] Session update error:", sessionError);
-    return { settled: false, error: "Failed to mark session as validated." };
+    console.error("[aamarPay] Could not mark verified session as settled.");
+    return { settled: false, error: "Failed to record the verified payment." };
+  }
+
+  const { error: notificationError } = await db.from("notifications").insert({
+    user_id: userId,
+    title: purpose === "fee_payment" ? "Fee Payment Confirmed" : "Wallet Top-up Confirmed",
+    body: `Your payment of ৳${expectedAmount.toLocaleString()} was verified.`,
+    type: "payment",
+    is_read: false,
+    entity_type: "transaction",
+    entity_id: transactionId,
+  });
+  if (notificationError) {
+    console.error("[aamarPay] Verified payment notification could not be saved.");
   }
 
   return { settled: true };
 }
+
+/** Backward-compatible name used by the existing payment callback routes. */
+export const handleIPNValidation = handleAamarPayValidation;

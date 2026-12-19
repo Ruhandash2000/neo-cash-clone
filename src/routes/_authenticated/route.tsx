@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import { supabase } from "@/integrations/supabase/client";
+import { ensureAuthenticatedProfile } from "@/lib/profile-bootstrap.functions";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -23,10 +24,46 @@ export const Route = createFileRoute("/_authenticated")({
 
         if (user) {
           try {
-            const { data } = await supabase.from("profiles").select("*").eq("id", user.id).maybeSingle();
-            profile = data;
+            const { data, error } = await supabase
+              .from("profiles")
+              .select("*")
+              .eq("id", user.id)
+              .maybeSingle();
+            if (!error && data) {
+              profile = data;
+            }
           } catch {
-            // Keep user session valid even if profile query encounters a transient error
+            // Fall through to resilient refresh + server bootstrap below
+          }
+
+          if (!profile) {
+            try {
+              const { data: refreshed } = await supabase.auth.refreshSession();
+              if (refreshed?.session?.user) {
+                user = refreshed.session.user;
+              }
+              const { data: retryData } = await supabase
+                .from("profiles")
+                .select("*")
+                .eq("id", user.id)
+                .maybeSingle();
+              if (retryData) {
+                profile = retryData;
+              }
+            } catch {
+              // Fall through to server bootstrap
+            }
+          }
+
+          if (!profile) {
+            try {
+              const bootstrapped = await ensureAuthenticatedProfile();
+              if (bootstrapped) {
+                profile = bootstrapped;
+              }
+            } catch {
+              // Keep user session valid; dashboard renders Retry + Sign out if still unavailable
+            }
           }
         }
       }
@@ -64,6 +101,17 @@ export const Route = createFileRoute("/_authenticated")({
     }
 
     if (!user) {
+      if (typeof window !== "undefined") {
+        const requestedTab = new URLSearchParams(window.location.search).get("tab");
+        if (
+          requestedTab === "fees" ||
+          requestedTab === "transactions" ||
+          requestedTab === "donation" ||
+          requestedTab === "overview"
+        ) {
+          window.sessionStorage.setItem("neo_post_login_tab", requestedTab);
+        }
+      }
       throw redirect({ to: "/", search: { login: true } });
     }
 

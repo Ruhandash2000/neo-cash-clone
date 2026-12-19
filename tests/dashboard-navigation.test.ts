@@ -3,17 +3,21 @@ import {
   ADMIN_VISIBLE_TABS,
   HEAD_VISIBLE_TABS,
   showsAdminAcademicOperations,
+  showsAdminReviewPanel,
   showsHeadAcademicOverview,
 } from "../src/lib/dashboard-navigation";
 
 describe("database-backed role navigation", () => {
-  it("exposes only Admin academic operations and the real payment queue", () => {
-    expect(ADMIN_VISIBLE_TABS).toEqual(["academic", "applications"]);
+  it("exposes Admin academic operations, section review, and partial payments queue", () => {
+    expect(ADMIN_VISIBLE_TABS).toEqual(["academic", "review", "applications"]);
     expect(showsAdminAcademicOperations("academic")).toBe(true);
     expect(showsAdminAcademicOperations("students")).toBe(true);
     expect(showsAdminAcademicOperations("bulk")).toBe(true);
     expect(showsAdminAcademicOperations("analytics")).toBe(true);
     expect(showsAdminAcademicOperations("applications")).toBe(false);
+    expect(showsAdminAcademicOperations("review")).toBe(false);
+    expect(showsAdminReviewPanel("review")).toBe(true);
+    expect(showsAdminReviewPanel("academic")).toBe(false);
   });
 
   it("exposes the Head's read-only academic overview and payment approvals", () => {

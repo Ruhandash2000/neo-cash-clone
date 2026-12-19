@@ -1419,3 +1419,321 @@ Finish Prompt 3 remediation and verification before Prompt 4. Update CODEX_HANDO
 - The application code is still local and has not been pushed/deployed, so the live app is not confirmed to use the new flow. No guardian documents or applications were submitted/checked during this task.
 - Next: perform a read-only schema/RPC check against the intended project when access is available; deploy the app only when separately authorized, then verify the real submission and approval paths.
 
+## 2026-12-19 — Moneybag sandbox checkout (local; deployment pending)
+- Hid the local simulation CTA in both fee-payment and wallet-top-up modals. Kept `payment-sandbox.tsx` and the separate DEV-only dashboard Sandbox entry.
+- Added authenticated Moneybag sandbox checkout and verification. The API key is read server-side from `MONEYBAG_API_KEY`; checkout persists the order in the existing `sslcommerz_sessions` table and redirects only to Moneybag's returned hosted checkout URL. Return verification checks the stored order/user, Moneybag transaction ID, terminal-success status, BDT currency, and amount before calling the existing idempotent fee/wallet settlement RPCs.
+- No Supabase schema change was introduced. No Supabase or Google Cloud Console change was made. The actual API key was not copied into source or docs, and no Moneybag checkout/payment was attempted. Cloudflare was not deployed; the key still needs to be configured locally and as a Worker secret.
+- Files: `src/lib/moneybag-checkout.server.ts`, `src/lib/moneybag.functions.ts`, `src/components/payment/fee-payment-modal.tsx`, `src/components/payment/wallet-topup-modal.tsx`, `src/routes/api/payment/success.tsx`, `src/routes/_authenticated/dashboard.tsx`, `src/server.ts`, `vite.config.ts`, `.env.example`, and this memory/handoff.
+- Checks: `npx tsc --noEmit` PASS; `npm run build` PASS (existing Node externalization, ineffective dynamic import, and large-chunk warnings); targeted ESLint PASS with the Prettier rule disabled; new Moneybag source files formatted with Prettier; scoped `git diff --check` PASS. No tests run. Broad Prettier check still flagged formatting in several existing/modified files and could not infer a parser for `.env.example`; repo-wide `git diff --check` reports trailing whitespace in pre-existing generated `.netlify` bundles.
+- Local dev server started at `http://127.0.0.1:3000/` after sandbox loopback restrictions blocked the first attempt; read-only HTTP request returned 200. Authenticated checkout, provider redirect callback parameters, sandbox payment, and live Cloudflare behavior remain UNVERIFIED.
+- Research: Moneybag [checkout API](https://developers.moneybag.com.bd/docs/payments/checkout), [verification API](https://developers.moneybag.com.bd/docs/payments/verification), and [idempotent order integration guide](https://developers.moneybag.com.bd/docs/integration-guides/e-commerce). Use the order-based API rather than the static payment link so each application checkout has a server-side order reference.
+
+### Deployment follow-up — 2026-12-19
+- **Status:** Supersedes the preceding Moneybag deployment-pending note. Per the user's instruction, the supplied sandbox key was retained in ignored local `.env` and configured as a Cloudflare Worker secret. Its value is not recorded here. Cloudflare `PUBLIC_APP_URL` was set to the user's Worker URL.
+- **Root cause found:** Before rollout, Cloudflare served Worker version `9a039963` from 08:22 UTC, before the local Moneybag checkout code was deployed, and the Worker did not have a `MONEYBAG_API_KEY` secret. A Moneybag top-up on that live version could not run the new verification and wallet-credit flow.
+- **Completed:** `npm run build` PASS; Wrangler deploy dry-run completed; `npm run deploy:cf` deployed the current workspace to `neo-cash-clone.sp2khb.workers.dev`. Cloudflare read-back confirmed the new 100% deployment and the presence of the Moneybag, application URL, and Supabase service-role secret names without reading their values. A read-only GET to the deployed Worker returned HTTP 200. No SQL migration or manual wallet credit was performed.
+- **Local app:** Started Vite dev server at `http://127.0.0.1:3000/`; an approved HTTP check returned 200.
+- **Unverified:** No checkout or sandbox payment was initiated. Wallet credit after provider-confirmed payment remains unverified end to end. Worker logs and traces are disabled. The live `credit_wallet_after_payment` RPC was not queried during this rollout.
+- **Next:** Complete one user-initiated sandbox wallet top-up on localhost and one on the deployed URL. Confirm a completed transaction and matching wallet-balance increase. Do not manually credit an unverified payment.
+
+## 2026-12-19 — Moneybag wallet top-up callback repair
+- **Bug MB-001 — Moneybag success without wallet settlement.** Severity: High. Priority: P1. Module: Moneybag checkout, payment callbacks, wallet settlement. Discovered: 2026-12-19. Fixed: 2026-12-19. Status: Code deployed; live sandbox end-to-end verification pending.
+- **Reproduction:** Start a Moneybag wallet top-up and complete hosted checkout successfully. Before the fix, the payment session remained `initiated` and the wallet balance did not change. Read-only Supabase inspection found six recent Moneybag top-up sessions with no recorded IPN receipt, provider reference, or linked transaction. This confirms settlement did not run, but does not independently prove Moneybag completed those six payments.
+- **Expected / actual:** A verified successful payment should create one wallet transaction and credit the wallet once. The callback/verification did not reach the Moneybag settlement path, leaving the session unverified and wallet unchanged.
+- **Root cause:** Checkout omitted `ipn_url`; `/api/payment/ipn` routed callbacks through SSLCommerz handling; local checkout also placed the provider callback on `localhost`, which is not publicly reachable. The live PostgREST schema does expose `credit_wallet_after_payment` and `pay_fee_from_gateway`, so missing RPC deployment was not the cause found.
+- **Fix:** Added Moneybag IPN processing that verifies provider state, order, transaction, BDT currency, and amount before calling the existing idempotent settlement RPC. Browser return URLs continue to use the requested origin; IPN always uses public `PUBLIC_APP_URL`, including for localhost checkout. The dashboard now invalidates the wallet query when Supabase Realtime reports a wallet update. No database migration or manual wallet credit was made.
+- **Regression coverage:** `tests/moneybag-checkout.unit.test.ts` asserts localhost browser returns and public IPN origin; `tests/moneybag-ipn.unit.test.ts` covers verified settlement, missing references, unverified payments, and temporary verification errors. Focused Moneybag tests: 5 passed.
+- **Verification:** TypeScript, targeted ESLint, and production build passed. Cloudflare Worker `neo-cash-clone` deployed at 100% on final version `0ac1e648-2e38-41b0-af38-1bdf54cb4225`; read-only HTTP GET returned 200 on localhost and public Worker. Actual checkout/IPN/wallet credit remains unverified until a new user-initiated sandbox payment. Existing `tests/payments_ipn.unit.test.ts` fails 8 assertions because its SSLCommerz fixtures and expected messages do not match the current aamarPay verifier; two DB-dependent payment test files were skipped. Worker logs/traces are disabled.
+- **Open reconciliation:** The six previously initiated sessions have no stored provider transaction IDs, so they were not auto-credited. Reconcile only with a verified Moneybag transaction/order record. Do not manually credit based only on a browser success page.
+
+## 2026-12-19 — Moneybag nested JSON IPN parser, callback recovery & dashboard refresh (local; deploy pending)
+- **Root cause found:**
+  1. **Primary (`src/server.ts` & `vite.config.ts`):** `readPaymentCallbackBody()` and the Vite dev middleware JSON parser only copied top-level `string | number` fields, discarding nested objects such as Moneybag's `{ event: "payment.success", data: { order_id, transaction_id, amount, currency, status } }`. That left `transactionId` empty, causing `handleMoneybagIpn(orderId, "")` to return HTTP `400` and never run `handleMoneybagValidation()`.
+  2. **Redirect normalization (`src/server.ts`, `vite.config.ts`, `src/routes/api/payment/success.tsx`):** Added recovery for malformed double-`?` redirects (`?tran_id=MB_...?transaction_id=txn_...`) and unified alias extraction (`tran_id`, `order_id`, `mer_txnid`, `merchant_order_id`, `transaction_id`, `txn_id`, `trx_id`, `trxID`, `payment_id`, `paymentId`, `payment_reference_id`, `reference_id`). Dev middleware now handles both `GET` and `POST`.
+  3. **Dashboard settlement sync (`src/routes/_authenticated/dashboard.tsx`, `src/lib/db.ts`, `src/components/dashboard/student-panel.tsx`):** Changed `walletQueries.mine()` to `.maybeSingle()`, `subscribeToWallet()` to `event: "*"` (catches first-time wallet `INSERT`), added `subscribeToFees()` + `["transactions"]`/`["notifications"]` invalidation on Realtime updates, added async IPN polling (up to 8 retries × 2s) when returning without `transaction_id`, and fixed `paidThisMonth` to check both current month/year and completed/paid status.
+- **Files changed:** `src/lib/moneybag-callbacks.ts` (new), `src/server.ts`, `vite.config.ts`, `src/routes/api/payment/success.tsx`, `src/lib/moneybag-checkout.server.ts` (safe mismatch/DB error logging), `src/lib/db.ts`, `src/routes/_authenticated/dashboard.tsx`, `src/components/dashboard/student-panel.tsx`, `tests/moneybag-callbacks.unit.test.ts` (new), `tests/moneybag-ipn.unit.test.ts`, `MEMORY.md`, `CODEX_HANDOFF.md`.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npx eslint ... --rule "prettier/prettier: off"` PASS (0 errors); `npx vitest run tests/moneybag-callbacks.unit.test.ts tests/moneybag-checkout.unit.test.ts tests/moneybag-ipn.unit.test.ts` PASS (3 files / 11 passed); `npm run build` PASS (`2.57s`, existing Node externalization / Wrangler `no_bundle` / ineffective dynamic import warnings).
+- **Important:** No historical `sslcommerz_sessions` rows were manually credited, and changes are **local only** (not pushed or deployed). Deploy to Cloudflare Workers when ready so live Moneybag IPNs to `https://neo-cash-clone.sp2khb.workers.dev/api/payment/ipn` use the fixed nested JSON parser.
+
+## 2026-12-19 — Phase 41 live root cause: `credit_wallet_after_payment` `42703 column "balance" does not exist` & Vite `ssrLoadModule` fix
+- **Confirmed live DB root cause:** Live `vite dev` logs captured the exact database failure after Moneybag verified a wallet top-up:
+  `[Moneybag] Verified payment could not be fulfilled by the database: 42703 column "balance" does not exist`
+  Hosted Supabase (`nxxlezllkpqsmqnrrlyg`) still executes the old Phase 3/14 `public.credit_wallet_after_payment`, which updates `wallets.balance` instead of `wallets.available_balance` / `wallets.wallet_balance`. Postgres rolls back the RPC, leaving `wallets`, `transactions`, and `sslcommerz_sessions.status = 'initiated'` unchanged. (Fee payments worked because `pay_fee_from_gateway` does not touch `wallets.balance`.)
+- **Confirmed local dev root cause:** `vite.config.ts` called `server.ssrLoadModule(...)`, which throws under `@cloudflare/vite-plugin` (`Error: ssrLoadModule requires the 'ssr' environment to be a runnable environment.`).
+- **Fixes:**
+  - Created forward-only migration `supabase/migrations/20261219010000_phase41_fix_credit_wallet_after_payment.sql` updating `public.credit_wallet_after_payment` to use `available_balance` and `wallet_balance` with `FOR UPDATE` locking, idempotency check, and `service_role`-only grants.
+  - Updated `vite.config.ts` to import `./src/lib/moneybag-callbacks` directly, remove all `server.ssrLoadModule` calls, pass `/api/payment/ipn` through to Workerd via `next()`, and redirect `/api/payment/{success,fail,cancel}` to `/dashboard`.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npx vitest run tests/moneybag-callbacks.unit.test.ts tests/moneybag-checkout.unit.test.ts tests/moneybag-ipn.unit.test.ts` PASS (3 files / 11 passed); `npm run build` PASS.
+- **Pending manual step:** User must run `supabase/migrations/20261219010000_phase41_fix_credit_wallet_after_payment.sql` in Supabase SQL Editor on project `nxxlezllkpqsmqnrrlyg` to fix live wallet top-up settlement. Do not manually credit historical `sslcommerz_sessions`.
+
+## 2026-12-19 — Phase 42 direct wallet (`available_balance`) donation deduction
+- **Root cause:** Student Welfare donation in `StudentPanel` called the localStorage-only `actions.makeDonation()` with a fake payment-method dropdown (which even showed `paidThisMonth` as wallet balance), and `useDonate()` did not invalidate `["wallet"]` or `["notifications"]`.
+- **Fixes:**
+  - Created forward-only migration `supabase/migrations/20261219020000_phase42_wallet_donation_rpc.sql` hardening `public.donate_to_welfare(p_amount, p_message)` with `auth.uid()` check, `৳10`–`৳100,000` validation, `FOR UPDATE` wallet lock, atomic deduction from `available_balance` (and `wallet_balance`), `transactions` (`kind='donation'`, `status='completed'`, `payment_method='Available Balance'`), `donations`, `receipts`, and `notifications` inserts.
+  - Updated `src/lib/db.ts` (`donationMutations.donate` return type) and `src/hooks/use-neo-data.ts` (`useDonate` invalidates `["wallet"]` and `["notifications"]`).
+  - Wired `src/components/dashboard/student-panel.tsx` Donation tab to `useDonate()` / `useMyDonations()`, replaced the dropdown with an Available Balance source box + balance preview + `Top Up Wallet` button on insufficient balance, disabled submit when insufficient/processing, and removed `window.alert()`.
+  - Added unit tests in `tests/donation-wallet.unit.test.ts`.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npx vitest run tests/donation-wallet.unit.test.ts tests/moneybag-callbacks.unit.test.ts tests/moneybag-checkout.unit.test.ts tests/moneybag-ipn.unit.test.ts` PASS (4 files / 13 passed); targeted ESLint PASS (0 errors); `npm run build` PASS.
+- **Pending manual step:** User must run `supabase/migrations/20261219020000_phase42_wallet_donation_rpc.sql` in Supabase SQL Editor (`nxxlezllkpqsmqnrrlyg`). No deploy or `git push` performed.
+
+## 2026-12-19 — Phase 43 real-time FLIP-animated donation leaderboard
+- **Root cause:** `Department Top Contributors` in `src/components/dashboard/student-panel.tsx` was a hardcoded, unsorted array pinning the current student at `rank: 3` (`avatar: "🥉"`, `key={user.rank}`), so reaching 26 Impact Pts never moved them above 25 Pts.
+- **Fixes:**
+  - Created `src/components/dashboard/animated-leaderboard.tsx` with `sortLeaderboardEntries()` and a zero-dependency FLIP-animated `AnimatedLeaderboard` component (`650ms cubic-bezier(0.22, 1, 0.36, 1)` glide, `▲ +N` / `▼ -N` rank-delta pills, dynamic 🥇/🥈/🥉/#4+ medals, `prefers-reduced-motion` support, stable `key={entry.id}`).
+  - Added `subscribeToDonations(institutionId, onUpdate)` in `src/lib/db.ts` and `supabase/migrations/20261219030000_phase43_donations_realtime.sql` adding `public.donations` to `supabase_realtime`.
+  - Wired `AnimatedLeaderboard`, `useTopDonors`, live `donations` Realtime invalidation, and dynamic `currentUserRank` into `src/components/dashboard/student-panel.tsx`. (Note: keeps the 4 baseline peers only when demo or fewer than 2 real donors exist so solo testing still shows live overtaking.)
+  - Added `tests/animated-leaderboard.unit.test.ts`.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npx vitest run tests/animated-leaderboard.unit.test.ts tests/donation-wallet.unit.test.ts` PASS (2 files / 5 passed); targeted ESLint PASS (0 errors, 1 fast-refresh warning); `npm run build` PASS (`2.18s`).
+- **Pending manual step:** Run `supabase/migrations/20261219030000_phase43_donations_realtime.sql` in Supabase SQL Editor for live multi-user leaderboard pushes. No deploy or `git push` performed.
+
+## 2026-12-19 — Interactive circular avatar cropper on profile picture upload
+- Added zero-dependency circular cropper modal before uploading profile photos:
+  - `src/lib/avatar-crop.ts`: pure `computeBaseScale`, `clampCropOffset`, and `computeCropSourceRect` helpers (`|| 0` normalized against `-0`).
+  - `src/components/ui/avatar-crop-modal.tsx`: portal modal with `280×280` interactive drag/touch pan stage, circular cutout overlay, mouse-wheel zoom, slider + `-`/`+`/reset controls, `Escape` close, and `512×512` WebP (fallback JPEG) export.
+  - `src/components/ui/avatar-upload.tsx`: allows raw images up to `10 MB`, opens `AvatarCropModal`, revokes object URLs cleanly on cancel/confirm/unmount, and uploads the cropped `<= 2 MB` image to `avatars/{userId}/{uuid}.{ext}` with rollback.
+  - `tests/avatar-crop.unit.test.ts`: 3 geometry unit tests.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npx vitest run tests/avatar-crop.unit.test.ts` PASS (3/3 passed after `-0` normalization fix); targeted ESLint PASS (0 errors); `npm run build` PASS (`2.07s`). No deploy or `git push`.
+
+## 2026-12-19 — Dashboard responsive UI & metadata polish
+- Fixed four visible UI bugs from split-screen dashboard screenshot:
+  1. `src/components/dashboard/dashboard-shell.tsx`: closed the fractional-DPI dead-zone (`767px` vs `768px` -> `max-width: 767.98px`) that rendered `.desktop-sidebar`, `.mobile-bottom-nav`, and `.mobile-only-logo` simultaneously and clipped the sidebar footer; removed the duplicate `<nav className="mobile-bottom-nav">`; added responsive `.floating-ai-fab` positioning rules.
+  2. `src/components/ai/floating-ai.tsx`: tagged the floating launcher button with `className="floating-ai-fab"` and resized the icon to `36×36` so it no longer overlaps Recent Activity `"Receipt"` buttons on desktop or crowds the mobile bottom nav.
+  3. `src/components/dashboard/student-panel.tsx`: added `formatCompactDate()`, read Supabase `due_date`/`paid_date` in **Upcoming Fees & Dues** (no blank `"Due Date:"`), and read `occurred_at`/`created_at` + `payment_method` in **Recent Activity** joined with `.filter(Boolean).join(" • ")` (no orphan `"•"`).
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npm run build` PASS (`2.15s`); targeted ESLint shows 0 errors in edited lines (pre-existing `no-constant-binary-expression` at `dashboard-shell.tsx:684` and fast-refresh warning in `floating-ai.tsx:48`). No deploy or `git push`.
+
+## 2026-12-19 — Phase 44 Admin Hierarchical Section Review Panel & Scoped/Individual Alerts
+- Implemented a new **Section Review** Admin tab (`ADMIN_VISIBLE_TABS = ["academic", "review", "applications"]`) with 4-level live drill-down: **Departments → Year/Semester (Cohorts) → Sections → Student Financial Roster**.
+- **Files created/changed:**
+  - `src/lib/admin-review-tree.ts`: pure `classifyStudentPaymentStatus`, `enrichStudentsWithFinancials`, and `computeScopeStats` helpers.
+  - `src/lib/email-queue.server.ts`: added `direct_admin_alert` email template (`[URGENT ALERT]` support).
+  - `src/lib/fee-reminders.functions.ts`: added tenant-scoped, server-authorized `sendStudentAlert` server function (inserts `notifications` with `type: "admin_message"` + `event_type: "overdue_red_alert" | "admin_message"`, enqueues into `email_queue`, and drains immediately via Resend when `RESEND_API_KEY` is configured).
+  - `src/components/dashboard/admin-review-panel.tsx`: full drill-down UI with interactive breadcrumbs, live KPI strip & collection progress bars, automated Gmail escalation timeline banner, Realtime listeners on `fees`/`partial_payment_applications`/`departments`/`academic_classes`/`academic_sections`, search & status filters, `Review Partial` jump button, slide-over Student Financial Dossier modal, and Alert Composer modal (individual + scoped broadcasts with quick presets and Urgent Red Alert toggle).
+  - `src/lib/dashboard-navigation.ts`, `src/components/dashboard/dashboard-shell.tsx`, `src/components/dashboard/admin-panel.tsx`: wired `Section Review` tab.
+  - `src/routes/_authenticated/dashboard.tsx`: added real-time Supabase `notifications` `INSERT` listener popping live `sonner` toasts (red error toast for overdue/urgent alerts, green success for payments, info otherwise).
+  - `tests/admin-review-aggregation.unit.test.ts` & `tests/dashboard-navigation.test.ts`.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npx vitest run tests/admin-review-aggregation.unit.test.ts tests/dashboard-navigation.test.ts` PASS (2 files / 4 passed); targeted ESLint PASS (0 errors); `npm run build` PASS (`1.95s`).
+- **Pending manual steps for live Gmail & cron delivery:** Configure `RESEND_API_KEY` (+ `CONTACT_FROM_EMAIL` verified sender) in `.env` / Cloudflare Worker secrets, and schedule daily HTTP calls to `/api/cron/fee-reminders` with `CRON_SECRET`. No deploy or `git push`.
+
+### Follow-up fix — `classes`/`sections` table names & full student documents in Inspect drawer (2026-12-19)
+- **Root cause:** `admin-review-panel.tsx` queried `academic_classes`/`academic_sections` (wrong schema columns `42703`) instead of the canonical `classes`/`sections` tables, and lacked a server endpoint to inspect all student `document_uploads` (including AI auto-approved partial payment documents).
+- **Fixes:**
+  - `src/lib/partial-payment.functions.ts`: added tenant-isolated `getStudentDocumentsForStaff` (returns 5-minute signed URLs for **all** `student_identity`, `guardian_id_card`, and `application_form` uploads plus live wallet balance).
+  - `src/lib/admin-review-tree.ts`: added `phone`/`avatar_url`/placement fields and `user_id || student_id` partial-app grouping plus `approval_source`, `ai_match_score`, `guardian_name`/`guardian_phone`.
+  - `src/components/dashboard/admin-review-panel.tsx`: switched queries & Realtime listeners to `classes`/`sections`, merged `student_directory` emails, added `__no_section__` fallback card, and upgraded the Inspect drawer with avatar, Unique Student ID, placement, live Wallet/Paid/Due cards, inline previews + signed links for all uploaded documents, and AI auto-approval metadata.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); Vitest PASS (2 files / 4 passed); targeted ESLint PASS (0 errors); `npm run build` PASS (`2.00s`). No deploy or `git push`.
+
+## 2026-12-19 — Phase 45 Brevo Email Delivery & Professional Mobile-Responsive HTML Alert Templates
+- Added **Brevo** transactional HTTP email support (`BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`) in `src/lib/email-queue.server.ts` alongside Resend fallback (no API keys recorded in source or docs). Verified live Brevo API (`HTTP 200`, `sp2khb@gmail.com`) and confirmed Gmail inbox delivery.
+- Upgraded `email-queue.server.ts` to send **table-based, inline-styled, mobile-responsive HTML + plain-text** emails (`renderEmailHtml` + `escapeHtml`) with hidden mobile preheader preview, structured detail table, full-width mobile CTA button (`@media only screen and (max-width: 600px)`), and 3 distinct alert themes:
+  - **Overdue Red Alert** (`#B91C1C` header, `🚨 URGENT RED ALERT`)
+  - **Partial Plan Follow-up** (`#1D4ED8` header, `📋 PARTIAL PLAN FOLLOW-UP`)
+  - **Payment Reminder / Fee Assigned** (`#D35400` header, `💳 PAYMENT REMINDER` / `💳 NEW FEE ASSIGNED`)
+- Deduplicated `[URGENT]` prefix in `src/lib/fee-reminders.functions.ts` and passed `alertKind` with active preset button highlighting in `src/components/dashboard/admin-review-panel.tsx`.
+- Added unit tests in `tests/email-templates.unit.test.ts`.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npx vitest run tests/email-templates.unit.test.ts tests/admin-review-aggregation.unit.test.ts` PASS (2 files / 6 passed); targeted ESLint PASS (0 errors); `npm run build` PASS (`1.93s`). No deploy or `git push`.
+
+### Deep-link email CTA straight to Student `Fees & Dues` (2026-12-19)
+- Updated `src/lib/email-queue.server.ts` so fee/payment/overdue/partial alerts link directly to `${appUrl}/dashboard?tab=fees` (both HTML button and plain-text body) and added a clickable website link in the footer.
+- Updated `src/routes/_authenticated/route.tsx` and `src/components/auth/login-modal.tsx` to preserve whitelisted `?tab=` values (`fees`, `transactions`, `donation`, `overview`) via `sessionStorage` (`neo_post_login_tab`) across unauthenticated login redirects (Email/Password, Biometric, and Google OAuth).
+- Updated `src/routes/_authenticated/dashboard.tsx` (`validateSearch` `tab?: string`) and `src/components/dashboard/dashboard-shell.tsx` (`initialTab?: string`) so already-logged-in students land straight on **Fees & Dues**.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npx vitest run tests/email-templates.unit.test.ts` PASS (4/4); `npm run build` PASS (`1.95s`). No deploy or `git push`.
+
+## 2026-12-19 — Digital Receipt Modal & PDF UI/UX Upgrade
+- Fixed all screenshot bugs in `src/components/dashboard/receipt-modal.tsx`:
+  - Replaced corrupted `?60,000` with `৳60,000` (tabular numerals) and replaced `?? Authenticated...` with a crisp Lucide `<Lock />` icon.
+  - Mapped Supabase snake_case fields (`receipt_number`, `occurred_at`/`created_at`, `payment_method`, `reference_id`/`gateway_session`) so Receipt Number, Date & Time, Payment Method, and Reference ID are never blank.
+  - Fixed `"completed"` status rendering as red text → emerald **Completed** pill (amber Pending, red Failed).
+  - Fixed PDF `studentId` (college ID instead of UUID), added **Copy Receipt #** button, `Escape` key close, responsive dark/light theme styling.
+- Fixed `src/lib/receipt-generator.ts` to render `BDT ` instead of `৳` so jsPDF's Helvetica font never outputs garbled glyphs.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); targeted ESLint PASS (0 errors); `npm run build` PASS. No deploy or `git push`.
+
+### Executive PDF Payment Receipt Redesign (2026-12-19)
+- Completely redesigned `src/lib/receipt-generator.ts` into a crisp, bank/university-grade A4 PDF receipt:
+  - Removed the broken overflowing 7×16 fake QR grid and stale `NEO CASHLESS` / fake email & phone branding.
+  - Added pure-ASCII jsPDF-safe helpers (`sanitizePdfText`, `formatBdt`, `formatReceiptTimestamp`, `truncateToWidth`) so Helvetica/Courier never emit garbled `?` glyphs.
+  - Built executive layout: `3.5mm` `#D35400` top bar + `#1E1612` header band with monogram badge, Receipt `#`, and Issue Date; hero amount & dynamic status pill banner; two-column `STUDENT DETAILS` / `TRANSACTION DETAILS` cards (with optional `department`); `jspdf-autotable` `PAYMENT BREAKDOWN` table; right-aligned Totals summary (`Subtotal`, `Gateway / Processing Fee: BDT 0.00`, highlighted `Total Paid`); bounded Digital Authentication card with double-ring vector official stamp; and real Neo Cash AI footer (`ruhandashdibya.ed@gmail.com | 01978336562 | neo-cash-clone.sp2khb.workers.dev`).
+  - Kept `ReceiptData` backward-compatible (added optional `department?: string`).
+- Updated `src/components/dashboard/receipt-modal.tsx` (`handleDownloadPDF`) to pass `department: departmentAndTerm` when available.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); targeted ESLint PASS (0 errors); `npm run build` PASS (`1.89s`). No deploy or `git push`.
+
+### Student Dashboard Overview UI/UX Polish (2026-12-19)
+- Upgraded the Student Dashboard Home/Overview tab (`src/components/dashboard/student-panel.tsx`) to a clean, balanced, fintech-grade layout with full Light/Dark/theme-palette variable support:
+  - Added `getTimeGreeting()` helper replacing the hardcoded `"Good afternoon"` greeting.
+  - Balanced 4-card KPI grid (removed `gridColumn: "span 2"` and heavy `2px` border, added subtle `3px` top accent on `Available Balance`, fixed misleading `"Includes ৳... in Total Paid This Month"` text).
+  - Fixed misleading zero-state KPI badges: `Total Due = ৳0` now shows **`All Clear`** / `"No pending dues"` (instead of red `৳0` + `"Due Soon"` + hardcoded `"Oct 15, 2026"`), and `Pending = ৳0` now shows **`None`** / `"No pending partial plans"` (instead of `"In Review"`).
+  - Replaced the mostly-empty Quick Actions strip with a balanced 4-action grid (**Pay Fees**, **Top Up Wallet**, **Donate**, **Transactions**).
+  - Compacted **Institutional Notices & Alerts** into a crisp single-row bar when `0 Active`.
+  - Grouped **Upcoming Fees & Dues** and **Recent Activity** into clean divided ledger cards, capitalized fee titles, added empty states, and replaced the raw `Receipt 🧾` emoji text with a Lucide `<FileText />` pill button.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); targeted ESLint PASS (0 errors); `npm run build` PASS (`2.49s`). No deploy or `git push`.
+
+### FloatingAI Chatbox Professional UI/UX Polish (2026-12-19)
+- Upgraded `src/components/ai/floating-ai.tsx` to an Intercom/Stripe-grade chatbox while preserving 100% of existing functionality (`AIBus`, `chatWithNeoAI`, `buildReply`, action triggers, unread badge, `.floating-ai-fab`):
+  - **Header:** Gradient theme header with frosted Neo logo badge (`neo-purple-logo.png`), `Neo AI` + `Copilot` pill, clean `"Online · Financial Assistant"` status (removed internal model string), **New chat** reset button (`<RotateCcw />`), and **Close** button (`Escape` key also closes).
+  - **Messages & Actions:** Elevated AI message cards with subtle `24×24` Neo logo avatar badge, `**bold**` safe React formatting (`renderFormattedText`), timestamps, typing bubble (`"Thinking…"`), and clean Lucide icon action pills (leading raw emojis stripped via `stripLeadingEmoji`).
+  - **Quick Prompts:** Replaced the clipped horizontal-scroll strip and native scrollbar with 4 wrapped prompt pills (`Check my fees`, `Partial payment`, `Wallet balance`, `Download receipt`).
+  - **Unified Composer:** Borderless input + integrated send button inside a single `.neo-ai-composer` pill container with `:focus-within` theme ring.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); targeted ESLint PASS (0 errors, 1 pre-existing `react-refresh/only-export-components` warning on `AIBus`); `npm run build` PASS (`2.09s`). No deploy or `git push`.
+
+## 2026-12-19 — Phase 46: Direct Wallet Fee Payment (Full & Approved Partial)
+- Added `supabase/migrations/20261219040000_phase46_pay_fee_from_wallet.sql` hardening `public.pay_fee_from_wallet(p_fee_id uuid, p_amount numeric)` with atomic `FOR UPDATE` locking on `fees` and `wallets`, supporting both approved partial installments and full settlement, keeping `fees.amount` intact on full payment, deducting from `available_balance`/`wallet_balance`, and recording `status = 'completed'`, `receipts`, and `payment_success` notification.
+- Added pure helper `src/lib/wallet-fee-payment.ts` (`resolveFeePaymentOptions`) supporting snake_case and camelCase partial fields.
+- Updated `src/lib/db.ts` (`feeMutations.payFromWallet` return type) and `src/hooks/use-neo-data.ts` (`usePayFeeFromWallet` invalidates `["wallet"]`, `["fees"]`, `["transactions"]`, `["notifications"]`).
+- Upgraded `src/components/payment/fee-payment-modal.tsx` with a crisp **Payment Method Selector** (**Neo Wallet (Available Balance)** vs **Online Gateway (Moneybag)**), auto-selection, insufficient-balance guard + 1-click **Top Up** button, inline **Payment Complete** receipt confirmation view, and Light/Dark theme variable support.
+- Wired `availableBalance` and `onTopUpRequested` in `src/components/dashboard/student-panel.tsx`.
+- Added `tests/wallet-fee-payment.unit.test.ts` (5/5 PASS).
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npx vitest run tests/wallet-fee-payment.unit.test.ts` PASS (5/5); targeted ESLint PASS (0 errors); `npm run build` PASS (`2.04s`).
+- **Pending manual step:** User must run `20261219040000_phase46_pay_fee_from_wallet.sql` in Supabase SQL Editor (`nxxlezllkpqsmqnrrlyg`). No deploy or `git push`.
+
+## 2026-12-19 — Phase 47: Profile-Only NID AI Extraction, Parent Auto-Recall, 80% Signature Auto-Approval & Other Guardian Flow
+- Added `supabase/migrations/20261219050000_phase47_nid_profile_and_80pct_auto_approval.sql`:
+  - Added `father_name`, `mother_name`, `nid_verified_name`, `nid_verified_at` to `public.profiles`.
+  - Added `ai_rewritten_application` to `public.partial_payment_applications`.
+  - Lowered `submit_partial_application_v2` auto-approval threshold from `>= 90` to `>= 80` and persisted `p_application_form_doc_id` for `admin_exception` ("Other Guardian") supporting documents.
+- Updated `src/lib/signature-verification.functions.ts`:
+  - Switched runtime vision provider from `@google-cloud/vertexai` to `@google/generative-ai` (`GEMINI_API_KEY` / `VITE_GEMINI_API_KEY`, fallback chain `gemini-2.5-flash` → `gemini-2.0-flash` → `gemini-3.1-flash-lite`) while retaining `mockModel` test injection.
+  - Added `extractStudentNidHandler` + `extractAndSyncStudentNid` to read student name + father/mother names from front/back PDF/image NID and forcefully sync `profiles.full_name` when mismatched.
+  - Upgraded `verifySignaturesHandler` to generate `aiRewrittenApplication` (formal summary for Admin), compare guardian NID bottom signature vs application bottom-right signature, and auto-approve at `>= 80%`.
+- Updated `src/lib/partial-payment.functions.ts` (`getMyStudentIdentityDocument` returns `fullName`, `fatherName`, `motherName`, `nidVerifiedName`, `nidVerifiedAt`).
+- Upgraded `src/components/verification/student-identity-document-card.tsx` (front/back PDF or photo guidance, automatic AI extraction + name sync notice, extracted name display).
+- Upgraded `src/components/verification/document-upload-verifier.tsx` (accepts PDF, JPG, PNG for both uploads; bottom-right signature instruction; displays `aiRewrittenApplication`; `80%+` auto-approve labels).
+- Upgraded `src/components/dashboard/student-panel.tsx` Partial Payment Modal (removed inline NID uploader, added alert + **Go to Profile & Add NID** button when missing, 3-way **Father / Mother / Other Guardian** selector with auto-filled parent names, supporting document PDF/image upload for Other Guardian routed to Admin, and `80%` threshold copy).
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npx vitest run tests/document_verification.unit.test.ts` PASS (6/6); targeted ESLint PASS (0 errors); `npm run build` PASS (`2.37s`).
+- **Pending manual steps:** User must run `20261219050000_phase47_nid_profile_and_80pct_auto_approval.sql` in Supabase SQL Editor (`nxxlezllkpqsmqnrrlyg`). Uses existing `GEMINI_API_KEY` (remember to include it in Cloudflare Worker secrets if deploying). No deploy or `git push`.
+
+### Follow-up fix — `"Student profile is unavailable."` & live NID name sync (2026-12-19)
+- **Root cause:** `getMyStudentIdentityDocument` selected Phase 47 columns (`father_name`, `mother_name`, `nid_verified_name`, `nid_verified_at`) in the same query as `role`, returning `data: null` before migration execution; `extractStudentNidHandler` also combined `full_name` with the new columns; and `StudentIdentityDocumentCard` did not update `store.currentSessionUser.fullName`.
+- **Fixes:**
+  - `src/lib/partial-payment.functions.ts`: split `select("role, full_name")` from the optional Phase 47 column lookup.
+  - `src/lib/signature-verification.functions.ts`: force-sync `profiles.full_name` (+ best-effort `auth.admin.updateUserById` metadata sync) independently before updating optional Phase 47 parent columns.
+  - `src/components/verification/student-identity-document-card.tsx`: update both `studentProfile.name` and `currentSessionUser.fullName` immediately on NID match, and add a 1-click **Sync Name & Parents from NID** button for already-uploaded NIDs.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npx vitest run tests/document_verification.unit.test.ts` PASS (6/6); targeted ESLint PASS (0 errors). No deploy or `git push`.
+
+### Follow-up polish — Always-Visible Side-by-Side Document Upload & Live AI Scanner (2026-12-19)
+- Removed the extra `"Upload Guardian NID & Signed Application"` button wall in `src/components/dashboard/student-panel.tsx` so the two sleek side-by-side dashed dropzones render immediately once a profile NID exists, auto-creating the draft on first file upload via `ensureDraft`.
+- Upgraded `src/components/verification/document-upload-verifier.tsx` with executive dark header strip (`Auto-Approve 80%+` pill), drag-and-drop PDF/JPG/PNG dropzones with preview thumbnails, animated Gemini AI scanning progress bar, **3-Point Verification Checklist** (`Parent Name Match`, `Application Valid`, `Signature %`), AI-rewritten formal application summary, and Light/Dark theme variable support.
+- Added `DROP FUNCTION IF EXISTS public.submit_partial_application_v2(...)` before `CREATE OR REPLACE` in `supabase/migrations/20261219050000_phase47_nid_profile_and_80pct_auto_approval.sql` to fix Postgres `42P13`.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); targeted ESLint PASS (0 errors); `npm run build` PASS (`2.66s`). No deploy or `git push`.
+
+### Follow-up polish — Executive Settlement Deadline Picker (2026-12-19)
+- Replaced the clunky 17-option native `<select>` dropdown (`14–30 days`) in the Partial Payment Modal (`src/components/dashboard/student-panel.tsx`) with a sleek **Settlement Deadline Picker Card**:
+  - Live target due date pill (`<N> days · Due <date>`).
+  - 4 quick preset pills (`14d`, `21d`, `25d`, `30d`).
+  - Smooth precision range slider (`14..30`) with `−` / `+` stepper buttons.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); targeted ESLint PASS (0 errors). No deploy or `git push`.
+
+### Follow-up polish — Mobile Account & Profile UI/UX Bugs (2026-12-19)
+- Fixed 4 mobile UI/UX bugs visible in the user's screenshot:
+  1. `src/components/dashboard/dashboard-shell.tsx`: prevented topbar title 3-line wrapping/clipping (`minWidth: 0`, `whiteSpace: "nowrap"`, `textOverflow: "ellipsis"`) and hid `.topbar-institution-crumb` below `768px`.
+  2. `src/components/dashboard/account-profile-screen.tsx`: kept the back button single-line (`whiteSpace: "nowrap"`, concise `Back` label) with clean wrapping header layout.
+  3. `src/components/ui/avatar-upload.tsx`: proportionally capped the camera badge (`20–26px`, `badgeSize`) so it sits neatly on the avatar corner without covering the photo.
+  4. `src/components/dashboard/student-academic-profile-editor.tsx`: made the `Edit academic profile` `<details>` accordion flush full-width with clean theme-aware styling.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); targeted ESLint clean on all edited lines (only pre-existing `no-constant-binary-expression` at `dashboard-shell.tsx:728`). No deploy or `git push`.
+
+## 2026-12-19 — Phase 48: Liquid-Split Dual Floating Orb (Neo AI + Neo Connect Campus Messenger)
+- Added `supabase/migrations/20261219060000_phase48_campus_messenger.sql` creating `public.campus_messages` with strict RLS (`select` participants, `insert` same-institution sender, `update` recipient read receipt) and `supabase_realtime` publication.
+- Added pure helpers `src/lib/campus-chat-utils.ts` (`filterPeersByScope`, `sortPeersForMessenger`) + unit tests `tests/campus-chat.unit.test.ts` (5/5 PASS).
+- Added server functions `src/lib/campus-chat.functions.ts` (`getCampusPeers`, `getCampusThread`, `sendCampusMessage`, `markCampusThreadRead`).
+- Created multicolor Neo-with-Headphones SVG icon `src/components/chat/neo-headphones-icon.tsx` blending all 5 Neo palette colors (Purple, Blue, Emerald, Sunset Orange, Maroon).
+- Created Messenger-grade real-time classmate chatbox `src/components/chat/neo-campus-messenger.tsx` with Supabase Realtime **Active Now** presence avatars, semester/department/all filters, search, unique classmate names/photos, read receipts (`✓`/`✓✓`), live unread counts, and toast notifications.
+- Upgraded `src/components/ai/floating-ai.tsx` into a **Liquid-Split Dual Floating Orb Hub**: main Neo logo orb morphs into `×` and springs out two angled satellite orbs — **Neo AI** (`chatboxicon.png`) and **Neo Connect** (`NeoHeadphonesIcon`) — with combined & per-orb live unread badges while preserving 100% of existing AI chatbox functionality.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npx vitest run tests/campus-chat.unit.test.ts` PASS (5/5); targeted ESLint PASS (0 errors, 1 pre-existing fast-refresh warning on `AIBus`); `npm run build` PASS (`2.31s`).
+- **Pending manual step:** User must run `20261219060000_phase48_campus_messenger.sql` in Supabase SQL Editor (`nxxlezllkpqsmqnrrlyg`). No deploy or `git push`.
+
+### Follow-up redesign — Authentic Meta Messenger UI & Red Neo Logo (2026-12-19)
+- Replaced the multicolor headphones SVG with the user's real red/maroon Neo logo (`src/assets/neo-maroon-logo.png`) on both the Messenger satellite orb (`src/components/ai/floating-ai.tsx`) and the Messenger header.
+- Filtered `getCampusPeers` (`src/lib/campus-chat.functions.ts`) with `.eq("role", "student")` so Admin/Principal/Demo Controller accounts do not clutter classmate chats.
+- Completely redesigned `src/components/chat/neo-campus-messenger.tsx` to match authentic Meta Messenger:
+  - Minimal clean header (`neo-maroon-logo.png` + bold `Chats` / `Active` + compact scope cycle pill + circular close button).
+  - Full-width rounded pill Search bar + always-visible horizontal **Active Status** avatar rail (`#31A24C` green dots, hidden scrollbar).
+  - Clean chat list (left circular photo/initials, right full name + preview + time, unread dot, thin custom scrollbar, orange SQL banner removed).
+  - Fixed 2-tab bottom navigation bar (**`Chats`** & **`Active`** with live green online count pill — no Notifications tab).
+  - Clean 1-on-1 chat thread with `18px` rounded bubbles (`#B91C1C` sent / soft neutral received), read receipts (`✓`/`✓✓`), and `"Aa"` pill composer.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); targeted ESLint PASS (0 errors, 1 pre-existing fast-refresh warning on `AIBus`); `npm run build` PASS (`2.76s`). No deploy or `git push`.
+
+### Follow-up — Campus Messenger Photo Sharing (Max 3 MB → ≤ 0.5 MB Auto-Compression) & Custom Logo (2026-12-19)
+- Added custom uploaded logo `src/assets/neo-chat-logo.png` to the Messenger satellite orb and header.
+- Updated `supabase/migrations/20261219060000_phase48_campus_messenger.sql` (idempotent) to add `attachment_path`, `attachment_mime`, `campus_messages_content_check`, and private storage bucket `campus-chat-media` (`file_size_limit = 600000`).
+- Created `src/lib/chat-image-compress.ts` (`validateChatImageFile` enforcing `<= 3 MB`, `computeScaledDimensions`, and `compressChatImageToHalfMb` compressing iteratively to `<= 0.5 MB` WebP/JPEG).
+- Upgraded `src/lib/campus-chat.functions.ts` with `uploadCampusChatImage` (magic-byte + `<= 550 KB` server guard, private signed URLs) and attachment support in `sendCampusMessage` & `getCampusThread`.
+- Wired `<ImagePlus />` photo picker, compressed size preview bar, and clickable photo bubbles into `src/components/chat/neo-campus-messenger.tsx`.
+- Extended `tests/campus-chat.unit.test.ts` (7/7 PASS).
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npx vitest run tests/campus-chat.unit.test.ts` PASS (7/7); targeted ESLint PASS (0 errors); `npm run build` PASS (`2.56s`).
+- **Pending manual step:** User must run `20261219060000_phase48_campus_messenger.sql` in Supabase SQL Editor to activate live messaging & photo storage. No deploy or `git push`.
+
+### Admin Academic Operations Panel UI/UX Alignment Polish (2026-12-20)
+- Polished `src/components/dashboard/academic-operations-panel.tsx`:
+  - **KPI Strip:** Added crisp Lucide icon badges (`Building2`, `Layers3`, `LayoutGrid`, `UserCheck`, `Clock`), uppercase micro-labels, tabular numerals, and semantic emerald/amber accents.
+  - **3 Creation Form Cards (`Add department`, `Add class or cohort`, `Add section`):** Switched from stretching CSS Grid forms (which caused oversized `68px` stretched buttons) to clean `flex-direction: column` cards with concise subtitles, uniform `40px` inputs, and bottom-pinned uniform `40px` primary CTAs aligned across all 3 columns.
+  - **Institution Structure Lists:** Replaced loud solid red `Edit` buttons with calm secondary pills, muted ghost `Archive` buttons, count badge pills in column headers, and a pill-styled `Show archived` toggle.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); targeted ESLint PASS (0 errors). No deploy or `git push`.
+
+### Admin Academic Operations Complete Functional & UX Overhaul (2026-12-20)
+- Added `src/lib/academic-hierarchy.ts` (`YEAR_OPTIONS` 1st–5th Year, `SEMESTER_OPTIONS` 1st–10th Semester, `SESSION_OPTIONS`, `MAX_SECTIONS_PER_SEMESTER = 6`, ordinal sorting, scope student matcher) + `tests/academic-hierarchy.unit.test.ts` (3/3 PASS).
+- Overhauled `src/components/dashboard/academic-operations-panel.tsx`:
+  - **Structured Creation Flow:** Department → Year (`1st–5th Year`) → Semester (`1st–10th Semester`) → Session selectors + 1-click `+ Add 2 Semesters` / `+ Add 3 Semesters` presets + `6` max sections per semester guard.
+  - **Interactive Hierarchical Explorer:** Click Department → Year → Semester → Section → Enrolled Students list, with full Edit modal for Department, Cohort (Dept/Year/Semester/Session), and Section (Name + Parent Cohort).
+  - **Student Directory:** Pop-out `Pending Review` queue (hides automatically once approved) + `Pending Review` / `Approved` / `All` segmented tabs.
+  - **Cascading `ScopeFields` (Assign Cohort Fee & Send Alert):** Strict Department → Cohort → Section cascading, auto-filled Session & Semester, live `Matches N approved student(s)` pill.
+  - **Recent Alerts Pop-Up Modal:** Click any alert card to inspect title, full message, timestamp, and recipient count.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npx vitest run tests/academic-hierarchy.unit.test.ts` PASS (3/3); targeted ESLint PASS (0 errors, 0 warnings); `npm run build` PASS (client + SSR). No DB migration needed. No deploy or `git push`.
+
+### Admin Section Review & Payment Control Executive UI/UX Redesign (2026-12-20)
+- Upgraded `src/components/dashboard/admin-review-panel.tsx`:
+  - Executive header with `<ShieldCheck />` badge and uniform `40px` action buttons.
+  - Sleek enclosed breadcrumb bar with `Step N of 4` context pill (replaced standalone solid-red button).
+  - Balanced 4-card KPI grid with semantic icon badges, tabular numerals, muted-zero `ScopeStatChips` (with transparent `Unbilled` count), and consistent footers.
+  - Balanced 4-stage numbered **Automated Gmail Escalation Cadence** stepper strip.
+  - Responsive `auto-fit` full-width drill-down cards with hover lift, animated circular chevrons, ordinal-sorted cohorts, and matched icon badges + bottom baselines for `Unassigned Students` / `No Section Assigned`.
+  - Polished Level 4 Student Financial Roster with avatar/initials circles, row hover, and tabular numbers.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); targeted ESLint PASS (0 errors, 2 minor warnings); `npm run build` PASS (`1.94s`). No deploy or `git push`.
+
+### 206 Bangladesh Institutions + 412 Admin/Head Accounts & Post-Login Selector (2026-12-20)
+- Updated `src/routes/institution-setup.tsx` to load and search all active `public.institutions` directly (removed hardcoded `BD_INSTITUTIONS` ID filter, opened dropdown on focus with live match counter and type badges).
+- Added idempotent script `scripts/seed-bangladesh-institutions.mjs` and seeded all **206** UGC/DTE institutions (55 Public Universities, 105 Private Universities, 4 Engineering Colleges, 42 Polytechnics) into Supabase (`is_verified = true, is_active = true`), preserving `dhaka-city-college` untouched.
+- Provisioned **412** staff accounts (`<id>-admin@neocash.ai` and `<id>-head@neocash.ai`, `role = 'admin' | 'head'`, `admission_status = 'approved'`).
+- **Verification:** Live Supabase totals verified (`activeInstitutions: 207`, `totalAdminProfiles: 208`, `totalHeadProfiles: 207`); `npx tsc --noEmit` PASS; `eslint src/routes/institution-setup.tsx` PASS (0 errors, 0 warnings); `npm run build` PASS (`2.12s`). No deploy or `git push`.
+
+### Student Transaction History & Digital Receipts UI/UX + Data-Mapping Overhaul (2026-12-20)
+- Upgraded `activeTab === "transactions"` in `src/components/dashboard/student-panel.tsx`:
+  - Fixed Supabase snake_case data mapping (`occurred_at`/`created_at` for Date & Time, `payment_method` for Method, `receipt_number` / short `TXN-XXXXXXXX` reference badge instead of wrapping 36-char UUIDs, `status: "completed"` properly totaled in `Total Settled` and displayed in Title Case, and `Wallet Top-Up` properly categorized instead of `Donation`).
+  - Redesigned header, 4 KPI cards (icon badges + tabular numerals + footers), filter bar (`All`, `Fee Payments`, `Wallet Top-Ups`, `Donations`, `Pending`, `Refunded`, `Failed`), and table with single-line `<Info /> Detail` & `<FileText /> Receipt` buttons.
+- **Verification:** `npx tsc --noEmit` PASS; `eslint src/components/dashboard/student-panel.tsx` PASS (0 errors, 0 warnings); `npm run build` PASS (`1.97s`). No deploy or `git push`.
+
+### Fix "Institution profile unavailable" on OAuth Login & Account Switch (2026-12-20)
+- **Root cause:** (1) Google OAuth user `ruhandashavi@gmail.com` existed in `auth.users` without a `public.profiles` row; (2) `src/routes/_authenticated/route.tsx` performed a single unretried `profiles` query, so any transient session/JWT race on account switch returned `profile: null` and trapped the user on the dead-end `Sign out` screen.
+- **Fix:** Backfilled missing `student` profile row in Supabase; added `src/lib/profile-bootstrap.functions.ts` (`ensureAuthenticatedProfile` guarded by `requireSupabaseAuth`, never elevates roles); added `refreshSession()` retry + server bootstrap fallback in `src/routes/_authenticated/route.tsx`; added a `Retry loading profile` button in `src/routes/_authenticated/dashboard.tsx`.
+- **Verification:** `npx tsc --noEmit` PASS; targeted ESLint PASS (0 errors, 0 warnings); `npm run build` PASS (`2.39s`). No deploy or `git push`.
+
+### Inline Cohort Edit/Archive in Add Section & Structured Cohort Edit Modal (2026-12-20)
+- Updated `src/components/dashboard/academic-operations-panel.tsx`: sorted `Parent Semester Cohort` dropdown (`Department → Year → Semester`), added inline **`Edit cohort`** and **`Archive`** buttons right below the dropdown whenever a cohort is picked, and upgraded the Cohort Edit modal to structured `Department`, `Academic Year`, `Semester / Term`, and `Session` dropdowns (preserving legacy values). Works across all 207 institutions with zero DB changes.
+- **Verification:** `npx tsc --noEmit` PASS; `eslint academic-operations-panel.tsx` PASS (0 errors, 0 warnings); `npm run build` PASS (`2.24s`). No deploy or `git push`.
+
+### Admin Partial Payment Review Queue Executive UI/UX Redesign (2026-12-20)
+- Upgraded `activeTab === "applications"` in `src/components/dashboard/admin-panel.tsx`: executive header card with dynamic queue status pill, balanced 4-card KPI strip with semantic icon badges & tabular numerals, filter toolbar with live count pills + inline student/fee search (`appSearchQuery`), single-bordered table with color-coded AI Match Score pills, Title Case statuses, and a polished empty state.
+- **Verification:** `npx tsc --noEmit` PASS; `eslint src/components/dashboard/admin-panel.tsx` PASS (0 errors, 0 warnings); `npm run build` PASS (`2.51s`). No deploy or `git push`.
+
+### Executive Notification Center Redesign & Stale/Duplicate Bug Fixes (2026-12-20)
+- Rebuilt `src/components/notifications/notification-bell.tsx`: fixed cross-account stale notifications (resets on `userId` change), deduplicated double-fired notifications within 90s, hardened `markOneRead`/`markAllRead` persistence with direct RLS fallback, added `Clear read` cleanup and Realtime `INSERT`/`UPDATE`/`DELETE` sync.
+- Upgraded UI/UX with semantic `36x36` Lucide icon badges (stripped raw emojis), `All`/`Unread` filter tabs, explicit `Mark all read` + `Clear read` actions, thin custom scrollbar, `Escape` close, and responsive width.
+- **Verification:** `npx tsc --noEmit` PASS; `eslint src/components/notifications/notification-bell.tsx` PASS (0 errors, 0 warnings); `npm run build` PASS (`2.46s`). No deploy or `git push`.
+
+### Sidebar Dynamic Theme Sync & Liquid Water-Glass UI/UX (2026-12-20)
+- Fixed hardcoded bronze/gold `ROLE_COLORS`/`ROLE_TEXT` in `src/components/dashboard/dashboard-shell.tsx` so Admin/Head sidebars now dynamically follow the active theme (Green, Purple, Blue, Sunset Orange, Maroon).
+- Added executive liquid water-glass sidebar design: frosted translucent backdrop, glossy specular active pills with gentle water-shimmer sweep, water-ripple hover glow, glowing left liquid capsule, glass-enclosed Neo logo badge, and `WORKSPACE` label.
+- **Verification:** `npx tsc --noEmit` PASS; `npm run build` PASS (`2.44s`). No deploy or `git push`.
+
+### Global Liquid Water-Glass Button Micro-Interactions (2026-12-20)
+- Added zero-rerender delegated `--wx`/`--wy` pointer tracking on `.dash-midnight` (`src/components/dashboard/dashboard-shell.tsx`) and global cursor-following liquid water-glass hover/press effects + theme-tinted input focus rings (`src/styles.css`) across Student, Admin, and Head dashboards, with `prefers-reduced-motion` support.
+- **Verification:** `npx tsc --noEmit` PASS; `npm run build` PASS (`2.14s`). No deploy or `git push`.
+
+### Phase 49 — Master Platform Command Center (`master@neocash.app`) (2026-12-20)
+- Provisioned platform super-controller (`master@neocash.app`, `role = 'provisioner'`) in Supabase Auth + `profiles`.
+- Added `supabase/migrations/20261220020000_phase49_master_audit_logs.sql` (`public.master_audit_logs`, `provisioner`-only RLS).
+- Built server-enforced `src/lib/master-control.functions.ts` (overview telemetry, institutions CRUD/suspend, accounts CRUD/password reset, wallet credit/debit, fee override/delete, ledger delete, platform broadcast) and Liquid Water-Glass `src/components/dashboard/master-control-panel.tsx`, wired into `src/routes/_authenticated/dashboard.tsx`.
+- **Verification:** `npx tsc --noEmit` PASS; targeted ESLint PASS (0 errors, 0 warnings); `npm run build` PASS (`2.01s`). No deploy or `git push`.
+
+### Master Console UI Polish, Real Neo Logo, Wallet Liquidity Sync & Searchable University Pickers (2026-12-20)
+- Fixed `wallets` query in `src/lib/master-control.functions.ts` (removed non-existent `pending_balance` column so Ecosystem Wallet Liquidity and per-institution wallet totals sync live).
+- Polished `src/components/dashboard/master-control-panel.tsx`: restored real theme-tinted Neo Cash logo, removed `.dash-midnight` dark-mode CSS bleed (replacing with `.neo-master-console` light Liquid Water-Glass styling), balanced 3×2 KPI grid, fixed sidebar footer contrast, and added reusable `SearchableInstitutionSelect` across All Accounts, Master Ledger, Fee Control, Edit Account modal, and Global Broadcast.
+- **Verification:** `npx tsc --noEmit` PASS; targeted ESLint PASS (0 errors, 0 warnings); `npm run build` PASS (`2.60s`). No deploy or `git push`.
+

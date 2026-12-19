@@ -170,12 +170,22 @@ export const getMyStudentIdentityDocument = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const db = supabaseAdmin as any;
-    const { data: profile } = await db
+    const { data: profile, error: profileErr } = await db
       .from("profiles")
-      .select("role")
+      .select("role, full_name")
       .eq("id", context.userId)
       .maybeSingle();
-    if (profile?.role !== "student") throw new Error("Student profile is unavailable.");
+    if (profileErr || profile?.role !== "student") {
+      throw new Error("Student profile is unavailable.");
+    }
+
+    // Resiliently read Phase 47 NID columns (may not exist before migration runs)
+    const { data: nidMeta } = await db
+      .from("profiles")
+      .select("father_name, mother_name, nid_verified_name, nid_verified_at")
+      .eq("id", context.userId)
+      .maybeSingle();
+
     const { data, error } = await db
       .from("document_uploads")
       .select("id, identity_doc_kind, uploaded_at")
@@ -191,6 +201,13 @@ export const getMyStudentIdentityDocument = createServerFn({ method: "GET" })
           id: String(data.id),
           kind: data.identity_doc_kind as "nid" | "birth_registration",
           uploadedAt: String(data.uploaded_at ?? ""),
+          fullName: typeof profile.full_name === "string" ? profile.full_name : "",
+          fatherName: typeof nidMeta?.father_name === "string" ? nidMeta.father_name : "",
+          motherName: typeof nidMeta?.mother_name === "string" ? nidMeta.mother_name : "",
+          nidVerifiedName:
+            typeof nidMeta?.nid_verified_name === "string" ? nidMeta.nid_verified_name : "",
+          nidVerifiedAt:
+            typeof nidMeta?.nid_verified_at === "string" ? nidMeta.nid_verified_at : "",
         }
       : null;
   });
@@ -228,6 +245,113 @@ interface DbSignatureVerification {
   student_name_on_application: string | null;
   ai_reasoning: string | null;
 }
+
+export interface StudentStaffDocument {
+  id: string;
+  docType: "student_identity" | "guardian_id_card" | "application_form";
+  identityDocKind: string | null;
+  fileName: string;
+  uploadedAt: string | null;
+  partialAppId: string | null;
+  url: string;
+}
+
+export const getStudentDocumentsForStaff = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) => {
+    const data = input as { studentUserId?: unknown };
+    return { studentUserId: requireUuid(data.studentUserId, "Student") };
+  })
+  .handler(
+    async ({
+      context,
+      data,
+    }): Promise<{ documents: StudentStaffDocument[]; walletBalance: number }> => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const db = supabaseAdmin as any;
+      const { data: staff, error: staffError } = await db
+        .from("profiles")
+        .select("role, institution_id")
+        .eq("id", context.userId)
+        .maybeSingle();
+      if (
+        staffError ||
+        !staff ||
+        !["admin", "head"].includes(String(staff.role)) ||
+        !staff.institution_id
+      ) {
+        throw new Error("Only institution staff can access student documents.");
+      }
+
+      const { data: student, error: studentError } = await db
+        .from("profiles")
+        .select("id, institution_id")
+        .eq("id", data.studentUserId)
+        .eq("institution_id", staff.institution_id)
+        .maybeSingle();
+      if (studentError || !student) {
+        throw new Error("Student not found in your institution.");
+      }
+
+      const [{ data: wallet }, { data: docs, error: docsError }] = await Promise.all([
+        db
+          .from("wallets")
+          .select("available_balance, wallet_balance")
+          .eq("user_id", data.studentUserId)
+          .eq("institution_id", staff.institution_id)
+          .maybeSingle(),
+        db
+          .from("document_uploads")
+          .select(
+            "id, doc_type, identity_doc_kind, file_name, storage_path, uploaded_at, partial_app_id",
+          )
+          .eq("student_id", data.studentUserId)
+          .order("uploaded_at", { ascending: false }),
+      ]);
+
+      if (docsError) {
+        throw new Error("Could not load student documents.");
+      }
+
+      const signedDocs = Array.isArray(docs)
+        ? (
+            await Promise.all(
+              docs.map(async (doc: Record<string, unknown>) => {
+                const docType = String(doc["doc_type"] ?? "");
+                const storagePath = doc["storage_path"];
+                if (
+                  typeof storagePath !== "string" ||
+                  !storagePath ||
+                  !["student_identity", "guardian_id_card", "application_form"].includes(docType)
+                ) {
+                  return null;
+                }
+                const { data: signed, error } = await db.storage
+                  .from("partial-applications")
+                  .createSignedUrl(storagePath, 300);
+                if (error || !signed?.signedUrl) return null;
+                return {
+                  id: String(doc["id"]),
+                  docType: docType as StudentStaffDocument["docType"],
+                  identityDocKind:
+                    typeof doc["identity_doc_kind"] === "string"
+                      ? doc["identity_doc_kind"]
+                      : null,
+                  fileName: String(doc["file_name"] ?? "Document"),
+                  uploadedAt: typeof doc["uploaded_at"] === "string" ? doc["uploaded_at"] : null,
+                  partialAppId:
+                    typeof doc["partial_app_id"] === "string" ? doc["partial_app_id"] : null,
+                  url: signed.signedUrl,
+                } satisfies StudentStaffDocument;
+              }),
+            )
+          ).filter((item): item is StudentStaffDocument => item !== null)
+        : [];
+
+      const walletBalance = Number(wallet?.available_balance ?? wallet?.wallet_balance ?? 0);
+      return { documents: signedDocs, walletBalance };
+    },
+  );
 
 export const getPartialApplicationDocumentLinks = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

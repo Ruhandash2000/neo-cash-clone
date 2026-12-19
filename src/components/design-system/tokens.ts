@@ -144,8 +144,13 @@ export const STATUS_CONFIG: Record<
 };
 
 /** Format numeric values into Taka currency string */
-export function formatTaka(amount: number, includeDecimals = true): string {
-  const formatted = amount.toLocaleString("en-BD", {
+export function formatTaka(
+  amount: number | null | undefined,
+  includeDecimals = true,
+): string {
+  const numericAmount = typeof amount === "number" ? amount : Number(amount);
+  const safeAmount = Number.isFinite(numericAmount) ? numericAmount : 0;
+  const formatted = safeAmount.toLocaleString("en-BD", {
     minimumFractionDigits: includeDecimals ? 2 : 0,
     maximumFractionDigits: includeDecimals ? 2 : 0,
   });

@@ -61,9 +61,9 @@ export const walletQueries = {
         .from("wallets")
         .select("*")
         .eq("user_id", user.data.user.id)
-        .single();
+        .maybeSingle();
 
-      if (error && error.code !== "PGRST116") throw error;
+      if (error) throw error;
       return data || { available_balance: 0, wallet_balance: 0 };
     },
   }),
@@ -199,7 +199,14 @@ export const feeMutations = {
       p_amount: amount,
     });
     if (error) throw error;
-    return data as { receipt_number: string; reference_id: string; transaction_id: string };
+    return data as {
+      receipt_number: string;
+      reference_id: string;
+      transaction_id: string;
+      new_available_balance?: number;
+      remaining_fee_amount?: number;
+      is_partial?: boolean;
+    };
   },
 
   /** Admin: assign fees to a cohort of students */
@@ -543,7 +550,24 @@ export const subscribeToWallet = (userId: string, onUpdate: () => void) => {
     .channel(`wallet:${userId}`)
     .on(
       "postgres_changes",
-      { event: "UPDATE", schema: "public", table: "wallets", filter: `user_id=eq.${userId}` },
+      { event: "*", schema: "public", table: "wallets", filter: `user_id=eq.${userId}` },
+      onUpdate,
+    )
+    .subscribe();
+};
+
+/** Subscribe to real-time welfare donations for live leaderboard updates */
+export const subscribeToDonations = (institutionId: string, onUpdate: () => void) => {
+  return supabase
+    .channel(`donations:${institutionId || "all"}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "donations",
+        ...(institutionId ? { filter: `institution_id=eq.${institutionId}` } : {}),
+      },
       onUpdate,
     )
     .subscribe();
@@ -695,7 +719,12 @@ export const donationMutations = {
       p_message: message ?? null,
     });
     if (error) throw error;
-    return data as { points_awarded: number; receipt: string };
+    return data as {
+      points_awarded: number;
+      receipt: string;
+      transaction_id?: string;
+      new_available_balance?: number;
+    };
   },
 };
 

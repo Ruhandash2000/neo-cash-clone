@@ -29,14 +29,23 @@
  */
 
 import { useState, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { subscribeToDonations } from "@/lib/db";
+import {
+  AnimatedLeaderboard,
+  sortLeaderboardEntries,
+  type LeaderboardEntry,
+} from "./animated-leaderboard";
 
 import { AIBus } from "@/components/ai/floating-ai";
 
 import { useNeoStore, Fee, Transaction, PartialApplication } from "@/lib/neo-cash-store";
 
 import { DocumentUploadVerifier } from "@/components/verification/document-upload-verifier";
-import { StudentIdentityDocumentCard } from "@/components/verification/student-identity-document-card";
-import { createPartialDraft } from "@/lib/partial-payment.functions";
+import { type IdentityDocumentInfo } from "@/components/verification/student-identity-document-card";
+import { createPartialDraft, getMyStudentIdentityDocument } from "@/lib/partial-payment.functions";
+import { uploadDocument } from "@/lib/signature-verification.functions";
 
 import { generatePaymentReceipt } from "@/lib/receipt-generator";
 
@@ -46,6 +55,9 @@ import {
   useMyWallet,
   useMyFees,
   useMyTransactions,
+  useDonate,
+  useMyDonations,
+  useTopDonors,
 } from "@/hooks/use-neo-data";
 
 import { FeePaymentModal } from "@/components/payment/fee-payment-modal";
@@ -86,7 +98,22 @@ import {
   UserCheck,
   CornerDownRight,
   Loader2,
+  Receipt,
 } from "lucide-react";
+
+function formatCompactDate(raw?: unknown): string {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return raw;
+  return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function getTimeGreeting(date = new Date()): string {
+  const hour = date.getHours();
+  if (hour >= 5 && hour < 12) return "Good morning";
+  if (hour >= 12 && hour < 17) return "Good afternoon";
+  return "Good evening";
+}
 
 function mapFeeStatus(status: string): StatusType {
   if (status === "pending_partial") return "pending";
@@ -125,6 +152,7 @@ export function StudentPanel({
   onOpenReceipt: (txn: Transaction) => void;
 }) {
   const [store, actions] = useNeoStore();
+  const queryClient = useQueryClient();
 
   const { mutate: submitPartial, isPending: isSubmittingPartial } = useSubmitPartialApplication();
   const { data: dbApplications = [] } = useMyPartialApplications();
@@ -133,6 +161,10 @@ export function StudentPanel({
   const { data: walletData, isLoading: isLoadingWallet } = useMyWallet();
   const { data: myFees = [], isLoading: isLoadingFees } = useMyFees();
   const { data: myTransactions = [], isLoading: isLoadingTransactions } = useMyTransactions();
+  const { mutate: donateToWelfare, isPending: isDonating } = useDonate();
+  const { data: myDonations = [] } = useMyDonations();
+  const institutionIdForLeaderboard = store.currentSessionUser?.institutionId ?? "";
+  const { data: dbTopDonors = [] } = useTopDonors(institutionIdForLeaderboard, "institution");
 
   const realBalances = {
     availableBalance: walletData?.available_balance ?? store.balances.availableBalance ?? 0,
@@ -143,7 +175,14 @@ export function StudentPanel({
     paidThisMonth: myTransactions
       .filter((t: Record<string, unknown>) => {
         const d = (t["date"] || t["occurred_at"] || t["created_at"]) as string | undefined;
-        return d && new Date(d).getMonth() === new Date().getMonth();
+        if (!d) return false;
+        const status = String(t["status"] ?? "").toLowerCase();
+        if (status && status !== "completed" && status !== "paid") return false;
+        const txDate = new Date(d);
+        const now = new Date();
+        return (
+          txDate.getMonth() === now.getMonth() && txDate.getFullYear() === now.getFullYear()
+        );
       })
       .reduce(
         (sum: number, t: Record<string, unknown>) =>
@@ -167,6 +206,81 @@ export function StudentPanel({
     ? store.transactions
     : (myTransactions as unknown as Transaction[]);
   const displayBalances = isDemoUser ? store.balances : realBalances;
+  const displayDonationPoints = isDemoUser
+    ? store.donations.points
+    : myDonations.reduce(
+        (sum: number, d: Record<string, unknown>) => sum + Number(d["points_awarded"] ?? 0),
+        0,
+      );
+  const displayTotalDonated = isDemoUser
+    ? store.donations.totalDonated
+    : myDonations.reduce(
+        (sum: number, d: Record<string, unknown>) => sum + Number(d["amount"] ?? 0),
+        0,
+      );
+
+  useEffect(() => {
+    if (isDemoUser || !institutionIdForLeaderboard) return;
+    const channel = subscribeToDonations(institutionIdForLeaderboard, () => {
+      void queryClient.invalidateQueries({ queryKey: ["leaderboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["donations"] });
+    });
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [isDemoUser, institutionIdForLeaderboard, queryClient]);
+
+  const currentUserId = store.currentSessionUser?.id ?? "current-user";
+  const currentUserLabel = `${store.currentSessionUser?.fullName || store.studentProfile.name} (You)`;
+
+  const leaderboardEntries: LeaderboardEntry[] = (() => {
+    const byId = new Map<string, LeaderboardEntry>();
+
+    if (!isDemoUser && Array.isArray(dbTopDonors)) {
+      for (const row of dbTopDonors as Array<Record<string, unknown>>) {
+        const uid = String(row["user_id"] ?? "");
+        if (!uid) continue;
+        const isMe = uid === currentUserId;
+        const rowPoints = Number(row["total_points"] ?? 0);
+        const rowAmount = Number(row["total_donated"] ?? 0);
+        byId.set(uid, {
+          id: uid,
+          name: isMe ? currentUserLabel : String(row["full_name"] ?? "Student"),
+          points: isMe ? Math.max(rowPoints, displayDonationPoints) : rowPoints,
+          amount: isMe ? Math.max(rowAmount, displayTotalDonated) : rowAmount,
+          isCurrentUser: isMe,
+        });
+      }
+    }
+
+    if (!byId.has(currentUserId)) {
+      byId.set(currentUserId, {
+        id: currentUserId,
+        name: currentUserLabel,
+        points: displayDonationPoints,
+        amount: displayTotalDonated,
+        isCurrentUser: true,
+      });
+    }
+
+    if (isDemoUser || byId.size < 2) {
+      const peers: LeaderboardEntry[] = [
+        { id: "peer-tanvir", name: "Tanvir Rahman", points: 25, amount: 2500 },
+        { id: "peer-anika", name: "Anika Tabassum", points: 12, amount: 1200 },
+        { id: "peer-sajid", name: "Sajid Khan", points: 4, amount: 400 },
+        { id: "peer-aria", name: "Aria Rahman", points: 2, amount: 200 },
+      ];
+      for (const peer of peers) {
+        if (!byId.has(peer.id)) byId.set(peer.id, peer);
+      }
+    }
+
+    return Array.from(byId.values());
+  })();
+
+  const currentUserRank =
+    sortLeaderboardEntries(leaderboardEntries).find((e) => e.isCurrentUser)?.rank ??
+    store.donations.rankClass;
 
   // Full Payment Modal State
 
@@ -193,14 +307,13 @@ export function StudentPanel({
   >("guardian_signature");
   const [guardianExceptionReason, setGuardianExceptionReason] = useState("");
   const [settlementDays, setSettlementDays] = useState(14);
-  const [studentIdentityDocument, setStudentIdentityDocument] = useState<{
-    id: string;
-    kind: "nid" | "birth_registration";
-    uploadedAt: string;
-  } | null>(null);
+  const [studentIdentityDocument, setStudentIdentityDocument] =
+    useState<IdentityDocumentInfo | null>(null);
+  const [loadingIdentityDoc, setLoadingIdentityDoc] = useState(false);
+  const [otherGuardianDocId, setOtherGuardianDocId] = useState("");
+  const [otherGuardianDocName, setOtherGuardianDocName] = useState("");
+  const [uploadingOtherDoc, setUploadingOtherDoc] = useState(false);
   const [partialDraftId, setPartialDraftId] = useState("");
-  const [showDocumentVerifier, setShowDocumentVerifier] = useState(false);
-  const [isStartingVerification, setIsStartingVerification] = useState(false);
   const [partialSubmitMsg, setPartialSubmitMsg] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
@@ -216,9 +329,8 @@ export function StudentPanel({
 
   const [donationAmount, setDonationAmount] = useState<number>(200);
 
-  const [donationMethod, setDonationMethod] = useState("bKash Mobile Banking");
-
   const [donationFeedback, setDonationFeedback] = useState<string | null>(null);
+  const [donationError, setDonationError] = useState<string | null>(null);
 
   // Top Up Wallet Modal State
 
@@ -239,7 +351,7 @@ export function StudentPanel({
   // Transactions Filtering, Search & Detail Modal State
 
   const [txnFilter, setTxnFilter] = useState<
-    "all" | "paid" | "pending" | "failed" | "refunded" | "donation"
+    "all" | "paid" | "wallet" | "pending" | "failed" | "refunded" | "donation"
   >("all");
 
   const [txnSearchQuery, setTxnSearchQuery] = useState<string>("");
@@ -334,49 +446,32 @@ export function StudentPanel({
     }, 1200);
   };
 
-  const startGuardianDocumentVerification = async () => {
-    if (!selectedPartialFee) return;
+  const ensurePartialDraftForUpload = async (): Promise<string | null> => {
+    if (!selectedPartialFee) return null;
+    if (partialDraftId) return partialDraftId;
     if (!studentIdentityDocument) {
       setPartialSubmitMsg({
         ok: false,
-        text: "Upload your NID or birth registration in your profile first.",
+        text: "Add your NID in Account & Profile first.",
       });
-      return;
+      return null;
     }
-    if (!partialReason.trim() || partialReason.trim().length < 10) {
-      setPartialSubmitMsg({ ok: false, text: "Please explain why you need partial payment." });
-      return;
-    }
-    if (!guardianName.trim() || !guardianPhone.trim()) {
-      setPartialSubmitMsg({
-        ok: false,
-        text: "Enter the selected parent’s name and phone number.",
-      });
-      return;
-    }
-    setIsStartingVerification(true);
-    setPartialSubmitMsg(null);
-    try {
-      const draft = await createPartialDraft({
-        data: {
-          feeId: selectedPartialFee.id,
-          requestedAmount: Number(partialRequestedAmount),
-          reason: partialReason.trim(),
-          hardshipStatement: partialReason.trim(),
-          guardianName: guardianName.trim(),
-          guardianPhone: guardianPhone.trim(),
-        },
-      });
-      setPartialDraftId(draft.application_id);
-      setShowDocumentVerifier(true);
-    } catch (error) {
-      setPartialSubmitMsg({
-        ok: false,
-        text: error instanceof Error ? error.message : "Could not start document verification.",
-      });
-    } finally {
-      setIsStartingVerification(false);
-    }
+    const reasonText =
+      partialReason.trim().length >= 10
+        ? partialReason.trim()
+        : "Partial payment hardship request (documents attached).";
+    const draft = await createPartialDraft({
+      data: {
+        feeId: selectedPartialFee.id,
+        requestedAmount: Number(partialRequestedAmount) > 0 ? Number(partialRequestedAmount) : 1000,
+        reason: reasonText,
+        hardshipStatement: reasonText,
+        guardianName: guardianName.trim(),
+        guardianPhone: guardianPhone.trim(),
+      },
+    });
+    setPartialDraftId(draft.application_id);
+    return draft.application_id;
   };
 
   const handlePartialSubmit = async (e: React.FormEvent) => {
@@ -457,8 +552,8 @@ export function StudentPanel({
         appId,
         requestedAmount: Number(partialRequestedAmount),
         reason: finalReason,
-        guardianName: guardianApprovalMode === "guardian_signature" ? guardianName.trim() : "",
-        guardianPhone: guardianApprovalMode === "guardian_signature" ? guardianPhone.trim() : "",
+        guardianName: guardianName.trim(),
+        guardianPhone: guardianPhone.trim(),
         approvalMode: guardianApprovalMode,
         settlementDays,
         studentIdentityDocId: studentIdentityDocument.id,
@@ -470,7 +565,11 @@ export function StudentPanel({
               guardianIdDocId: docVerificationResult.guardianIdDocId,
               applicationFormDocId: docVerificationResult.applicationDocId,
             }
-          : {}),
+          : guardianApprovalMode === "admin_exception" && otherGuardianDocId
+            ? {
+                applicationFormDocId: otherGuardianDocId,
+              }
+            : {}),
       },
       {
         onSuccess: (result) => {
@@ -480,9 +579,10 @@ export function StudentPanel({
           setPartialSubmitMsg({ ok: true, text: msg });
           setPartialReason("");
           setGuardianExceptionReason("");
+          setOtherGuardianDocId("");
+          setOtherGuardianDocName("");
           setDocVerificationResult(null);
           setPartialDraftId("");
-          setShowDocumentVerifier(false);
           window.setTimeout(() => {
             setSelectedPartialFee(null);
             setPartialSubmitMsg(null);
@@ -497,20 +597,47 @@ export function StudentPanel({
 
   const handleDonationSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setDonationError(null);
+    setDonationFeedback(null);
 
     const amount = Number(donationAmount);
-
-    const res = actions.makeDonation(amount, donationMethod);
-
-    if (res.ok) {
-      setDonationFeedback(
-        `Thank you! Donated ${formatTaka(amount)}. Earned ${res.points} Donation Points! 🎉`,
-      );
-
-      setTimeout(() => setDonationFeedback(null), 4000);
-    } else {
-      alert(res.error);
+    if (!Number.isFinite(amount) || amount < 10) {
+      setDonationError("Minimum donation amount is ৳10.");
+      return;
     }
+
+    if (isDemoUser) {
+      const res = actions.makeDonation(amount, "Available Balance");
+      if (res.ok) {
+        setDonationFeedback(
+          `Thank you! Donated ${formatTaka(amount)}. Earned ${res.points} Donation Points! 🎉`,
+        );
+        setTimeout(() => setDonationFeedback(null), 5000);
+      } else {
+        setDonationError(res.error ?? "Donation failed.");
+      }
+      return;
+    }
+
+    if (amount > displayBalances.availableBalance) {
+      setDonationError("Insufficient available balance. Please top up your wallet first.");
+      return;
+    }
+
+    donateToWelfare(
+      { amount },
+      {
+        onSuccess: (res) => {
+          setDonationFeedback(
+            `Thank you! ${formatTaka(amount)} deducted from your available balance. Earned +${res.points_awarded} Impact Points!`,
+          );
+          setTimeout(() => setDonationFeedback(null), 5000);
+        },
+        onError: (err) => {
+          setDonationError(err.message || "Could not complete donation.");
+        },
+      },
+    );
   };
 
   const generateAiResponse = (userQuery: string) => {
@@ -766,13 +893,107 @@ export function StudentPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayFees]);
 
+  useEffect(() => {
+    if (!selectedPartialFee || !store.currentSessionUser?.id || isDemoUser) return;
+    let active = true;
+    setLoadingIdentityDoc(true);
+    void getMyStudentIdentityDocument()
+      .then((doc) => {
+        if (!active) return;
+        setStudentIdentityDocument(doc);
+        if (doc) {
+          if (doc.fatherName) {
+            setGuardianRelation("father");
+            setGuardianName(doc.fatherName);
+          } else if (doc.motherName) {
+            setGuardianRelation("mother");
+            setGuardianName(doc.motherName);
+          }
+        }
+      })
+      .catch(() => {
+        if (active) setStudentIdentityDocument(null);
+      })
+      .finally(() => {
+        if (active) setLoadingIdentityDoc(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedPartialFee, store.currentSessionUser?.id, isDemoUser]);
+
+  const handleOtherGuardianDocUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = "";
+    if (!file || !selectedPartialFee) return;
+    if (!["image/jpeg", "image/png", "application/pdf"].includes(file.type)) {
+      setPartialSubmitMsg({ ok: false, text: "Upload a PDF, JPG, or PNG supporting document." });
+      return;
+    }
+    if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+      setPartialSubmitMsg({ ok: false, text: "The supporting document must be under 5 MB." });
+      return;
+    }
+    setUploadingOtherDoc(true);
+    setPartialSubmitMsg(null);
+    try {
+      let appId = partialDraftId;
+      if (!appId) {
+        const draft = await createPartialDraft({
+          data: {
+            feeId: selectedPartialFee.id,
+            requestedAmount: Number(partialRequestedAmount),
+            reason:
+              partialReason.trim().length >= 10
+                ? partialReason.trim()
+                : "Other guardian partial payment supporting document upload.",
+            hardshipStatement:
+              partialReason.trim().length >= 10
+                ? partialReason.trim()
+                : "Other guardian partial payment supporting document upload.",
+            guardianName: guardianName.trim(),
+            guardianPhone: guardianPhone.trim(),
+          },
+        });
+        appId = draft.application_id;
+        setPartialDraftId(appId);
+      }
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+        reader.onerror = () => reject(new Error("Could not read file."));
+        reader.readAsDataURL(file);
+      });
+      const res = await uploadDocument({
+        data: {
+          base64Data: base64,
+          mimeType: file.type,
+          fileName: file.name,
+          fileSizeBytes: file.size,
+          docType: "application_form",
+          partialAppId: appId,
+        },
+      });
+      if (!res.ok || !res.docId) throw new Error(res.error || "Upload failed.");
+      setOtherGuardianDocId(res.docId);
+      setOtherGuardianDocName(file.name);
+    } catch (err) {
+      setPartialSubmitMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : "Could not upload supporting document.",
+      });
+    } finally {
+      setUploadingOtherDoc(false);
+    }
+  };
+
   const verificationScore = docVerificationResult?.similarityScore ?? 0;
   const verificationIdentityChecksPassed =
     docVerificationResult?.ok === true &&
     docVerificationResult.guardianRelationMatched &&
     docVerificationResult.guardianNameMatched &&
     docVerificationResult.applicationFormValid;
-  const verificationAutoApprovalReady = verificationIdentityChecksPassed && verificationScore >= 90;
+  const verificationAutoApprovalReady = verificationIdentityChecksPassed && verificationScore >= 80;
   const verificationReviewReady = verificationIdentityChecksPassed && verificationScore >= 50;
   const verificationStatusColor = verificationAutoApprovalReady
     ? "#047857"
@@ -794,783 +1015,941 @@ export function StudentPanel({
     <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
       {/* 1. OVERVIEW TAB */}
 
-      {activeTab === "overview" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          {/* LEVEL 1: OPEN WELCOME HERO (NO CARD CONTAINER) */}
+      {activeTab === "overview" &&
+        (() => {
+          const fullName = store.currentSessionUser?.fullName || store.studentProfile?.name || "Student";
+          const firstName = fullName.split(" ")[0] || "Student";
+          const institutionName =
+            store.currentSessionUser?.institutionName || store.studentProfile.institution || "Institution";
+          const studentCode =
+            store.currentSessionUser?.studentId || store.studentProfile.studentId || "—";
+          const nextUnpaidFee = displayFees.find(
+            (f) => f.status === "due" || f.status === "overdue",
+          );
+          const nextDueLabel = nextUnpaidFee
+            ? formatCompactDate(
+                nextUnpaidFee.dueDate ||
+                  (nextUnpaidFee as unknown as Record<string, unknown>)["due_date"],
+              )
+            : "";
+          const hasDue = displayBalances.totalDue > 0;
+          const pendingVal = isDemoUser
+            ? displayBalances.pendingAmount || 2000
+            : displayBalances.pendingAmount;
+          const hasPending = pendingVal > 0;
+          const paidThisMonthVal = isDemoUser
+            ? displayBalances.paidThisMonth || 12000
+            : displayBalances.paidThisMonth;
 
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "flex-start",
-              flexWrap: "wrap",
-              gap: "16px",
-            }}
-          >
-            <div>
-              <div
-                style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "4px" }}
-              >
-                <h1
-                  style={{
-                    margin: 0,
-                    fontSize: "2rem",
-                    fontWeight: 800,
-                    color: "#241A14",
-                    letterSpacing: "-0.02em",
-                  }}
-                >
-                  Good afternoon, {store.studentProfile?.name?.split(" ")[0] || "Student"}
-                </h1>
+          const cardBase: React.CSSProperties = {
+            background: "var(--ms-surface, #FFFFFF)",
+            border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.25))",
+            borderRadius: "14px",
+            padding: "18px 20px",
+            boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            minHeight: "126px",
+          };
 
-                <StatusBadge status="verified" customLabel="Verified Student" />
-              </div>
-
-              <p style={{ margin: 0, fontSize: "0.95rem", color: "#66564A" }}>
-                Here is your institutional financial overview for today.
-              </p>
-
-              <div
-                style={{
-                  marginTop: "6px",
-                  fontSize: "0.82rem",
-                  color: "#8C7A6A",
-                  display: "flex",
-                  gap: "12px",
-                  alignItems: "center",
-                }}
-              >
-                <span>{store.studentProfile.institution}</span>
-
-                <span>•</span>
-
-                <span>{store.studentProfile.classSection}</span>
-
-                <span>•</span>
-
-                <span>ID: {store.studentProfile.studentId}</span>
-              </div>
-            </div>
-
-            <button
-              type="button"
-
-              className="ms-btn-primary"
-
-              onClick={() => setShowTopUpModal(true)}
-
-              style={{
-                background: "var(--theme-color-900)",
-                color: "#FFFFFF",
-                padding: "10px 18px",
-                borderRadius: "10px",
-                fontSize: "0.88rem",
-                fontWeight: 700,
-              }}
-            >
-              <PlusCircle size={16} /> Top Up Wallet
-            </button>
-          </div>
-
-          {/* LEVEL 2: PRIMARY FINANCIAL SUMMARY (SURFACE HIERARCHY) */}
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-              gap: "16px",
-            }}
-          >
-            {/* HERO METRIC CARD — AVAILABLE BALANCE (VISUALLY DOMINANT) */}
-
-            <div
-              style={{
-                background: "#FFFFFF",
-
-                border: "2px solid var(--theme-color-900)",
-
-                borderRadius: "16px",
-
-                padding: "20px 24px",
-
-                boxShadow: "0 8px 24px rgba(211, 84, 0, 0.1)",
-
-                display: "flex",
-
-                flexDirection: "column",
-
-                justifyContent: "space-between",
-
-                gridColumn: "span 2",
-              }}
-            >
-              <div
-                style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
-              >
-                <span
-                  style={{
-                    fontSize: "0.78rem",
-                    fontWeight: 800,
-                    color: "var(--theme-color-900)",
-                    textTransform: "uppercase",
-                    letterSpacing: "0.06em",
-                  }}
-                >
-                  AVAILABLE BALANCE (PRIMARY)
-                </span>
-
-                <span
-                  style={{
-                    fontSize: "0.72rem",
-                    background: "rgba(211, 84, 0, 0.05)",
-                    border: "1px solid rgba(211, 84, 0, 0.25)",
-                    color: "var(--theme-color-900)",
-                    padding: "3px 10px",
-                    borderRadius: "999px",
-                    fontWeight: 700,
-                  }}
-                >
-                  ACTIVE WALLET
-                </span>
-              </div>
-
-              <div style={{ margin: "10px 0 6px" }}>
-                <span
-                  style={{
-                    fontSize: "2.4rem",
-                    fontWeight: 800,
-                    color: "#241A14",
-                    letterSpacing: "-0.03em",
-                    fontFeatureSettings: "'tnum'",
-                  }}
-                >
-                  {formatTaka(displayBalances.availableBalance, false)}
-                </span>
-              </div>
-
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+              {/* LEVEL 1: EXECUTIVE WELCOME HEADER */}
               <div
                 style={{
                   display: "flex",
+                  justifyContent: "space-between",
                   alignItems: "center",
-                  gap: "6px",
-                  fontSize: "0.82rem",
-                  color: "#047857",
-                  fontWeight: 700,
+                  flexWrap: "wrap",
+                  gap: "14px",
                 }}
               >
-                <CheckCircle2 size={15} />
+                <div>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: "10px",
+                      marginBottom: "4px",
+                    }}
+                  >
+                    <h1
+                      style={{
+                        margin: 0,
+                        fontSize: "1.75rem",
+                        fontWeight: 800,
+                        color: "var(--ms-text-main, #241A14)",
+                        letterSpacing: "-0.025em",
+                        lineHeight: 1.2,
+                      }}
+                    >
+                      {getTimeGreeting()}, {firstName}
+                    </h1>
+                    <StatusBadge status="verified" customLabel="Verified Student" />
+                  </div>
 
-                <span>
-                  Includes {formatTaka(displayBalances.paidThisMonth, false)} in Total Paid This
-                  Month
-                </span>
+                  <p
+                    style={{
+                      margin: 0,
+                      fontSize: "0.88rem",
+                      color: "var(--ms-text-muted, #66564A)",
+                    }}
+                  >
+                    {institutionName}
+                    {store.studentProfile.classSection ? (
+                      <>
+                        {" "}
+                        <span style={{ opacity: 0.45 }}>•</span> {store.studentProfile.classSection}
+                      </>
+                    ) : null}{" "}
+                    <span style={{ opacity: 0.45 }}>•</span>{" "}
+                    <span style={{ fontVariantNumeric: "tabular-nums" }}>ID: {studentCode}</span>
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  className="ms-btn-primary"
+                  onClick={() => setShowTopUpModal(true)}
+                  style={{
+                    background: "var(--theme-color-900)",
+                    color: "#FFFFFF",
+                    padding: "10px 18px",
+                    borderRadius: "10px",
+                    fontSize: "0.86rem",
+                    fontWeight: 700,
+                    boxShadow: "0 4px 12px rgba(0, 0, 0, 0.12)",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "7px",
+                    border: "none",
+                    cursor: "pointer",
+                  }}
+                >
+                  <PlusCircle size={16} /> Top Up Wallet
+                </button>
               </div>
-            </div>
 
-            {/* SECONDARY METRIC CARD — TOTAL DUE */}
-
-            <div
-              style={{
-                background: "#FFFFFF",
-
-                border: "1px solid rgba(211, 84, 0, 0.2)",
-
-                borderRadius: "16px",
-
-                padding: "20px 24px",
-
-                boxShadow: "0 4px 12px rgba(211, 84, 0, 0.05)",
-
-                display: "flex",
-
-                flexDirection: "column",
-
-                justifyContent: "space-between",
-              }}
-            >
+              {/* LEVEL 2: BALANCED 4-CARD KPI GRID */}
               <div
-                style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
-              >
-                <span
-                  style={{
-                    fontSize: "0.75rem",
-                    fontWeight: 700,
-                    color: "#66564A",
-                    textTransform: "uppercase",
-                  }}
-                >
-                  TOTAL DUE
-                </span>
-
-                <StatusBadge status="due" customLabel="Due Soon" />
-              </div>
-
-              <div style={{ margin: "8px 0 4px" }}>
-                <span
-                  style={{
-                    fontSize: "1.6rem",
-                    fontWeight: 800,
-                    color: "#BE123C",
-                    fontFeatureSettings: "'tnum'",
-                  }}
-                >
-                  {formatTaka(displayBalances.totalDue, false)}
-                </span>
-              </div>
-
-              <div style={{ fontSize: "0.78rem", color: "#8C7A6A" }}>
-                Next Deadline: <strong style={{ color: "#241A14" }}>Oct 15, 2026</strong>
-              </div>
-            </div>
-
-            {/* SECONDARY METRIC CARD — PAID THIS MONTH */}
-
-            <div
-              style={{
-                background: "#FFFFFF",
-
-                border: "1px solid rgba(211, 84, 0, 0.2)",
-
-                borderRadius: "16px",
-
-                padding: "20px 24px",
-
-                boxShadow: "0 4px 12px rgba(211, 84, 0, 0.05)",
-
-                display: "flex",
-
-                flexDirection: "column",
-
-                justifyContent: "space-between",
-              }}
-            >
-              <div
-                style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
-              >
-                <span
-                  style={{
-                    fontSize: "0.75rem",
-                    fontWeight: 700,
-                    color: "#66564A",
-                    textTransform: "uppercase",
-                  }}
-                >
-                  PAID THIS MONTH
-                </span>
-
-                <span
-                  style={{
-                    fontSize: "0.72rem",
-                    background: "rgba(4, 120, 87, 0.05)",
-                    border: "1px solid rgba(4, 120, 87, 0.25)",
-                    color: "#047857",
-                    padding: "2px 8px",
-                    borderRadius: "999px",
-                    fontWeight: 700,
-                  }}
-                >
-                  SETTLED
-                </span>
-              </div>
-
-              <div style={{ margin: "8px 0 4px" }}>
-                <span
-                  style={{
-                    fontSize: "1.6rem",
-                    fontWeight: 800,
-                    color: "#047857",
-                    fontFeatureSettings: "'tnum'",
-                  }}
-                >
-                  {formatTaka(
-                    isDemoUser
-                      ? displayBalances.paidThisMonth || 12000
-                      : displayBalances.paidThisMonth,
-                    false,
-                  )}
-                </span>
-              </div>
-
-              <div style={{ fontSize: "0.78rem", color: "#8C7A6A" }}>
-                Verified by Digital Receipts
-              </div>
-            </div>
-
-            {/* SECONDARY METRIC CARD — PENDING APPL/DUES */}
-
-            <div
-              style={{
-                background: "#FFFFFF",
-
-                border: "1px solid rgba(211, 84, 0, 0.2)",
-
-                borderRadius: "16px",
-
-                padding: "20px 24px",
-
-                boxShadow: "0 4px 12px rgba(211, 84, 0, 0.05)",
-
-                display: "flex",
-
-                flexDirection: "column",
-
-                justifyContent: "space-between",
-              }}
-            >
-              <div
-                style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
-              >
-                <span
-                  style={{
-                    fontSize: "0.75rem",
-                    fontWeight: 700,
-                    color: "#66564A",
-                    textTransform: "uppercase",
-                  }}
-                >
-                  PENDING
-                </span>
-
-                <StatusBadge status="pending" customLabel="In Review" />
-              </div>
-
-              <div style={{ margin: "8px 0 4px" }}>
-                <span
-                  style={{
-                    fontSize: "1.6rem",
-                    fontWeight: 800,
-                    color: "var(--theme-color-900)",
-                    fontFeatureSettings: "'tnum'",
-                  }}
-                >
-                  {formatTaka(
-                    isDemoUser
-                      ? displayBalances.pendingAmount || 2000
-                      : displayBalances.pendingAmount,
-                    false,
-                  )}
-                </span>
-              </div>
-
-              <div style={{ fontSize: "0.78rem", color: "#8C7A6A" }}>
-                Partial Application in Review
-              </div>
-            </div>
-          </div>
-
-          {/* QUICK ACTIONS BAR */}
-
-          <div
-            style={{
-              background: "#FFFFFF",
-              border: "1px solid rgba(211, 84, 0, 0.2)",
-              borderRadius: "16px",
-              padding: "12px 20px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "flex-start",
-              flexWrap: "wrap",
-              gap: "16px",
-              boxShadow: "0 4px 12px rgba(211, 84, 0, 0.05)",
-            }}
-          >
-            <span
-              style={{
-                fontSize: "0.85rem",
-                fontWeight: 800,
-                color: "#241A14",
-                textTransform: "uppercase",
-                letterSpacing: "0.05em",
-                flexShrink: 0,
-              }}
-            >
-              Quick Actions
-            </span>
-
-            <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", flex: 1 }}>
-              <button
-                type="button"
-
-                onClick={() => setActiveTab("fees")}
-
                 style={{
-                  background: "var(--theme-color-50)",
-
-                  border: "1px solid rgba(196, 154, 108, 0.4)",
-
-                  color: "#241A14",
-
-                  padding: "8px 16px",
-
-                  borderRadius: "10px",
-
-                  fontWeight: 700,
-
-                  fontSize: "0.85rem",
-
-                  cursor: "pointer",
-
-                  display: "inline-flex",
-
-                  alignItems: "center",
-
-                  gap: "6px",
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(215px, 1fr))",
+                  gap: "14px",
                 }}
               >
-                <CreditCard size={15} style={{ color: "var(--theme-color-900)" }} /> Pay Fees
-              </button>
-
-              <button
-                type="button"
-
-                onClick={() => setActiveTab("transactions")}
-
-                style={{
-                  background: "var(--theme-color-50)",
-
-                  border: "1px solid rgba(196, 154, 108, 0.4)",
-
-                  color: "#241A14",
-
-                  padding: "8px 16px",
-
-                  borderRadius: "10px",
-
-                  fontWeight: 700,
-
-                  fontSize: "0.85rem",
-
-                  cursor: "pointer",
-
-                  display: "inline-flex",
-
-                  alignItems: "center",
-
-                  gap: "6px",
-                }}
-              >
-                <FileText size={15} style={{ color: "var(--theme-color-900)" }} /> Transactions
-              </button>
-            </div>
-          </div>
-
-          {/* INSTITUTIONAL NOTICES FEED */}
-
-          <div>
-            <div
-              style={{
-                background: "#FFFFFF",
-                border: "1px solid rgba(211, 84, 0, 0.2)",
-                borderRadius: "16px",
-                padding: "16px 20px",
-                display: "flex",
-                flexDirection: "column",
-                gap: "12px",
-                boxShadow: "0 4px 12px rgba(211, 84, 0, 0.05)",
-              }}
-            >
-              <div>
+                {/* Card 1: Available Balance */}
                 <div
                   style={{
+                    ...cardBase,
+                    borderTop: "3px solid var(--theme-color-900)",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "8px",
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 700,
+                        color: "var(--ms-text-muted, #66564A)",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.05em",
+                      }}
+                    >
+                      Available Balance
+                    </span>
+                    <span
+                      style={{
+                        fontSize: "0.68rem",
+                        background: "rgba(211, 84, 0, 0.08)",
+                        color: "var(--theme-color-900)",
+                        padding: "2px 8px",
+                        borderRadius: "999px",
+                        fontWeight: 700,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      Active Wallet
+                    </span>
+                  </div>
+
+                  <div style={{ margin: "10px 0 6px" }}>
+                    <span
+                      style={{
+                        fontSize: "1.85rem",
+                        fontWeight: 800,
+                        color: "var(--ms-text-main, #241A14)",
+                        letterSpacing: "-0.025em",
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {formatTaka(displayBalances.availableBalance, false)}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      fontSize: "0.76rem",
+                      color: "#047857",
+                      fontWeight: 600,
+                    }}
+                  >
+                    <CheckCircle2 size={13} />
+                    <span>Ready for fees &amp; donations</span>
+                  </div>
+                </div>
+
+                {/* Card 2: Total Due */}
+                <div style={cardBase}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "8px",
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 700,
+                        color: "var(--ms-text-muted, #66564A)",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.05em",
+                      }}
+                    >
+                      Total Due
+                    </span>
+                    {hasDue ? (
+                      <StatusBadge status="due" customLabel="Due Soon" />
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: "0.68rem",
+                          background: "rgba(4, 120, 87, 0.1)",
+                          color: "#047857",
+                          padding: "2px 8px",
+                          borderRadius: "999px",
+                          fontWeight: 700,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        All Clear
+                      </span>
+                    )}
+                  </div>
+
+                  <div style={{ margin: "10px 0 6px" }}>
+                    <span
+                      style={{
+                        fontSize: "1.85rem",
+                        fontWeight: 800,
+                        color: hasDue ? "#BE123C" : "var(--ms-text-main, #241A14)",
+                        letterSpacing: "-0.025em",
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {formatTaka(displayBalances.totalDue, false)}
+                    </span>
+                  </div>
+
+                  <div style={{ fontSize: "0.76rem", color: "var(--ms-text-muted, #8C7A6A)" }}>
+                    {hasDue
+                      ? nextDueLabel
+                        ? `Next due: ${nextDueLabel}`
+                        : "Payment required"
+                      : "No pending dues"}
+                  </div>
+                </div>
+
+                {/* Card 3: Paid This Month */}
+                <div style={cardBase}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "8px",
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 700,
+                        color: "var(--ms-text-muted, #66564A)",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.05em",
+                      }}
+                    >
+                      Paid This Month
+                    </span>
+                    <span
+                      style={{
+                        fontSize: "0.68rem",
+                        background: "rgba(4, 120, 87, 0.1)",
+                        color: "#047857",
+                        padding: "2px 8px",
+                        borderRadius: "999px",
+                        fontWeight: 700,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      Settled
+                    </span>
+                  </div>
+
+                  <div style={{ margin: "10px 0 6px" }}>
+                    <span
+                      style={{
+                        fontSize: "1.85rem",
+                        fontWeight: 800,
+                        color: "#047857",
+                        letterSpacing: "-0.025em",
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {formatTaka(paidThisMonthVal, false)}
+                    </span>
+                  </div>
+
+                  <div style={{ fontSize: "0.76rem", color: "var(--ms-text-muted, #8C7A6A)" }}>
+                    Verified by digital receipts
+                  </div>
+                </div>
+
+                {/* Card 4: Pending */}
+                <div style={cardBase}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "8px",
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 700,
+                        color: "var(--ms-text-muted, #66564A)",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.05em",
+                      }}
+                    >
+                      Pending
+                    </span>
+                    {hasPending ? (
+                      <StatusBadge status="pending" customLabel="In Review" />
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: "0.68rem",
+                          background: "rgba(102, 86, 74, 0.1)",
+                          color: "var(--ms-text-muted, #66564A)",
+                          padding: "2px 8px",
+                          borderRadius: "999px",
+                          fontWeight: 700,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        None
+                      </span>
+                    )}
+                  </div>
+
+                  <div style={{ margin: "10px 0 6px" }}>
+                    <span
+                      style={{
+                        fontSize: "1.85rem",
+                        fontWeight: 800,
+                        color: hasPending
+                          ? "var(--theme-color-900)"
+                          : "var(--ms-text-main, #241A14)",
+                        letterSpacing: "-0.025em",
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {formatTaka(pendingVal, false)}
+                    </span>
+                  </div>
+
+                  <div style={{ fontSize: "0.76rem", color: "var(--ms-text-muted, #8C7A6A)" }}>
+                    {hasPending ? "Partial application in review" : "No pending partial plans"}
+                  </div>
+                </div>
+              </div>
+
+              {/* QUICK ACTIONS STRIP */}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                  gap: "10px",
+                }}
+              >
+                {[
+                  {
+                    label: "Pay Fees",
+                    sub: "View & settle dues",
+                    icon: <CreditCard size={17} style={{ color: "var(--theme-color-900)" }} />,
+                    onClick: () => setActiveTab("fees"),
+                  },
+                  {
+                    label: "Top Up Wallet",
+                    sub: "Add balance instantly",
+                    icon: <Wallet size={17} style={{ color: "var(--theme-color-900)" }} />,
+                    onClick: () => setShowTopUpModal(true),
+                  },
+                  {
+                    label: "Donate",
+                    sub: "Support student welfare",
+                    icon: <HeartHandshake size={17} style={{ color: "var(--theme-color-900)" }} />,
+                    onClick: () => setActiveTab("donation"),
+                  },
+                  {
+                    label: "Transactions",
+                    sub: "Receipts & history",
+                    icon: <FileText size={17} style={{ color: "var(--theme-color-900)" }} />,
+                    onClick: () => setActiveTab("transactions"),
+                  },
+                ].map((action) => (
+                  <button
+                    key={action.label}
+                    type="button"
+                    onClick={action.onClick}
+                    style={{
+                      background: "var(--ms-surface, #FFFFFF)",
+                      border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.25))",
+                      borderRadius: "12px",
+                      padding: "12px 14px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "10px",
+                      cursor: "pointer",
+                      textAlign: "left",
+                      boxShadow: "0 1px 2px rgba(0, 0, 0, 0.03)",
+                      transition: "border-color 0.15s ease, transform 0.15s ease",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                      <div
+                        style={{
+                          width: "34px",
+                          height: "34px",
+                          borderRadius: "9px",
+                          background: "var(--theme-color-50, #FDF9F3)",
+                          border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.2))",
+                          display: "grid",
+                          placeItems: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {action.icon}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontSize: "0.85rem",
+                            fontWeight: 700,
+                            color: "var(--ms-text-main, #241A14)",
+                            lineHeight: 1.2,
+                          }}
+                        >
+                          {action.label}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: "0.72rem",
+                            color: "var(--ms-text-muted, #8C7A6A)",
+                            marginTop: "2px",
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {action.sub}
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight
+                      size={15}
+                      style={{ color: "var(--ms-text-muted, #8C7A6A)", flexShrink: 0, opacity: 0.65 }}
+                    />
+                  </button>
+                ))}
+              </div>
+
+              {/* INSTITUTIONAL NOTICES BANNER (compact when empty) */}
+              {store.notifications.length === 0 ? (
+                <div
+                  style={{
+                    background: "var(--ms-surface, #FFFFFF)",
+                    border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.25))",
+                    borderRadius: "12px",
+                    padding: "12px 16px",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    marginBottom: "12px",
+                    flexWrap: "wrap",
+                    gap: "10px",
+                    boxShadow: "0 1px 2px rgba(0, 0, 0, 0.03)",
                   }}
                 >
-                  <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: "#241A14" }}>
-                    Institutional Notices & Alerts
-                  </h3>
-
-                  <span style={{ fontSize: "0.75rem", color: "#8C7A6A" }}>
-                    {store.notifications.length} Active
-                  </span>
-                </div>
-
-                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                  {store.notifications.slice(0, 3).map((notif) => (
-                    <div
-                      key={notif.id}
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                    <ShieldCheck
+                      size={16}
+                      style={{ color: "var(--theme-color-900)", flexShrink: 0 }}
+                    />
+                    <span
                       style={{
-                        padding: "10px 12px",
-                        background: "var(--theme-color-50)",
-                        borderRadius: "10px",
-                        border: "1px solid rgba(196, 154, 108, 0.25)",
+                        fontSize: "0.85rem",
+                        fontWeight: 700,
+                        color: "var(--ms-text-main, #241A14)",
                       }}
                     >
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          marginBottom: "2px",
-                        }}
-                      >
-                        <strong style={{ fontSize: "0.85rem", color: "#241A14" }}>
-                          {notif.title}
-                        </strong>
-
-                        <span style={{ fontSize: "0.72rem", color: "#8C7A6A" }}>{notif.date}</span>
-                      </div>
-
-                      <p style={{ margin: 0, fontSize: "0.8rem", color: "#66564A" }}>
-                        {notif.message}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div
-                style={{
-                  marginTop: "12px",
-                  fontSize: "0.78rem",
-                  color: "#8C7A6A",
-                  textAlign: "left",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "6px",
-                }}
-              >
-                <ShieldCheck size={14} style={{ color: "var(--theme-color-900)" }} />
-                <span>
-                  Official Notices verified by{" "}
-                  <strong style={{ color: "#66564A" }}>{store.studentProfile.institution}</strong>
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* LEVEL 3: FEES & RECENT ACTIVITY SPLIT SECTION */}
-
-          <div className="ms-grid-2">
-            {/* UPCOMING FEES & DUES SECTION */}
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-              <div
-                style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
-              >
-                <h2 style={{ margin: 0, fontSize: "1.15rem", fontWeight: 700, color: "#241A14" }}>
-                  Upcoming Fees & Dues
-                </h2>
-
-                <button
-                  type="button"
-
-                  onClick={() => setActiveTab("fees")}
-
-                  style={{
-                    background: "none",
-                    border: "none",
-                    color: "var(--theme-color-900)",
-                    fontWeight: 700,
-                    fontSize: "0.85rem",
-                    cursor: "pointer",
-                  }}
-                >
-                  View All Fees →
-                </button>
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                {displayFees.slice(0, 3).map((fee) => (
-                  <div
-                    key={fee.id}
-
-                    style={{
-                      background: "#FFFFFF",
-
-                      border: "1px solid rgba(196, 154, 108, 0.25)",
-
-                      borderRadius: "12px",
-
-                      padding: "14px 16px",
-
-                      display: "flex",
-
-                      justifyContent: "space-between",
-
-                      alignItems: "center",
-                    }}
-                  >
-                    <div>
-                      <h4
-                        style={{
-                          margin: 0,
-                          fontSize: "0.95rem",
-                          fontWeight: 700,
-                          color: "#241A14",
-                        }}
-                      >
-                        {fee.title}
-                      </h4>
-
-                      <span
-                        style={{
-                          fontSize: "0.78rem",
-                          color: "#66564A",
-                          marginTop: "2px",
-                          display: "block",
-                        }}
-                      >
-                        Due Date: {fee.dueDate}
-                      </span>
-                    </div>
-
-                    <div style={{ textAlign: "right" }}>
-                      <p
-                        style={{
-                          margin: "0 0 4px",
-                          fontSize: "1rem",
-                          fontWeight: 800,
-                          color: "#241A14",
-                          fontFeatureSettings: "'tnum'",
-                        }}
-                      >
-                        {formatTaka(fee.approvedPartialAmount || fee.amount, false)}
-                      </p>
-
-                      <StatusBadge status={mapFeeStatus(fee.status)} />
-                    </div>
+                      Institutional Notices &amp; Alerts
+                    </span>
+                    <span style={{ fontSize: "0.78rem", color: "var(--ms-text-muted, #8C7A6A)" }}>
+                      No active notices · Verified by {institutionName}
+                    </span>
                   </div>
-                ))}
-              </div>
-            </div>
-
-            {/* RECENT TRANSACTIONS SECTION */}
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-              <div
-                style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
-              >
-                <h2 style={{ margin: 0, fontSize: "1.15rem", fontWeight: 700, color: "#241A14" }}>
-                  Recent Activity
-                </h2>
-
-                <button
-                  type="button"
-
-                  onClick={() => setActiveTab("transactions")}
-
-                  style={{
-                    background: "none",
-                    border: "none",
-                    color: "var(--theme-color-900)",
-                    fontWeight: 700,
-                    fontSize: "0.85rem",
-                    cursor: "pointer",
-                  }}
-                >
-                  History →
-                </button>
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                {displayTxns.slice(0, 3).map((txn) => (
-                  <div
-                    key={txn.id}
-
+                  <span
                     style={{
-                      background: "#FFFFFF",
-
-                      border: "1px solid rgba(196, 154, 108, 0.25)",
-
-                      borderRadius: "12px",
-
-                      padding: "14px 16px",
-
-                      display: "flex",
-
-                      justifyContent: "space-between",
-
-                      alignItems: "center",
+                      fontSize: "0.7rem",
+                      fontWeight: 700,
+                      color: "var(--ms-text-muted, #66564A)",
+                      background: "var(--theme-color-50, #FDF9F3)",
+                      border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.25))",
+                      padding: "2px 9px",
+                      borderRadius: "999px",
+                      whiteSpace: "nowrap",
                     }}
                   >
-                    <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                    0 Active
+                  </span>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    background: "var(--ms-surface, #FFFFFF)",
+                    border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.25))",
+                    borderRadius: "14px",
+                    padding: "14px 18px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "10px",
+                    boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <h3
+                      style={{
+                        margin: 0,
+                        fontSize: "0.95rem",
+                        fontWeight: 700,
+                        color: "var(--ms-text-main, #241A14)",
+                      }}
+                    >
+                      Institutional Notices &amp; Alerts
+                    </h3>
+                    <span style={{ fontSize: "0.72rem", color: "var(--ms-text-muted, #8C7A6A)" }}>
+                      {store.notifications.length} Active
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                    {store.notifications.slice(0, 3).map((notif) => (
                       <div
+                        key={notif.id}
                         style={{
-                          width: "38px",
-
-                          height: "38px",
-
+                          padding: "10px 12px",
+                          background: "var(--theme-color-50, #FDF9F3)",
                           borderRadius: "10px",
-
-                          background:
-                            txn.type === "donation"
-                              ? "rgba(247, 183, 51, 0.15)"
-                              : "rgba(211, 84, 0, 0.1)",
-
-                          display: "grid",
-
-                          placeItems: "center",
-
-                          color: "var(--theme-color-900)",
+                          border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.2))",
                         }}
                       >
-                        {txn.type === "donation" ? (
-                          <HeartHandshake size={18} />
-                        ) : (
-                          <FileText size={18} />
-                        )}
-                      </div>
-
-                      <div>
-                        <h4
+                        <div
                           style={{
-                            margin: 0,
-                            fontSize: "0.92rem",
-                            fontWeight: 700,
-                            color: "#241A14",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            marginBottom: "2px",
+                            gap: "8px",
                           }}
                         >
-                          {txn.title}
-                        </h4>
-
-                        <span style={{ fontSize: "0.78rem", color: "#66564A" }}>
-                          {txn.date} • {txn.method}
-                        </span>
+                          <strong
+                            style={{
+                              fontSize: "0.84rem",
+                              color: "var(--ms-text-main, #241A14)",
+                            }}
+                          >
+                            {notif.title}
+                          </strong>
+                          <span
+                            style={{
+                              fontSize: "0.72rem",
+                              color: "var(--ms-text-muted, #8C7A6A)",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {notif.date}
+                          </span>
+                        </div>
+                        <p
+                          style={{
+                            margin: 0,
+                            fontSize: "0.79rem",
+                            color: "var(--ms-text-muted, #66564A)",
+                          }}
+                        >
+                          {notif.message}
+                        </p>
                       </div>
-                    </div>
-
-                    <div style={{ textAlign: "right" }}>
-                      <p
-                        style={{
-                          margin: 0,
-                          fontSize: "0.98rem",
-                          fontWeight: 800,
-                          color: "#241A14",
-                          fontFeatureSettings: "'tnum'",
-                        }}
-                      >
-                        {formatTaka(txn.amount, false)}
-                      </p>
-
-                      <button
-                        type="button"
-
-                        onClick={() => onOpenReceipt(txn)}
-
-                        style={{
-                          background: "none",
-                          border: "none",
-                          color: "var(--theme-color-900)",
-                          fontSize: "0.78rem",
-                          fontWeight: 700,
-                          cursor: "pointer",
-                          padding: 0,
-                          marginTop: "2px",
-                        }}
-                      >
-                        Receipt 🧾
-                      </button>
-                    </div>
+                    ))}
                   </div>
-                ))}
+                  <div
+                    style={{
+                      fontSize: "0.74rem",
+                      color: "var(--ms-text-muted, #8C7A6A)",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                    }}
+                  >
+                    <ShieldCheck size={13} style={{ color: "var(--theme-color-900)" }} />
+                    <span>
+                      Official notices verified by{" "}
+                      <strong style={{ color: "var(--ms-text-main, #241A14)" }}>
+                        {institutionName}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* LEVEL 3: GROUPED FINTECH LEDGER CARDS */}
+              <div className="ms-grid-2" style={{ gap: "16px", alignItems: "start" }}>
+                {/* UPCOMING FEES & DUES */}
+                <div
+                  style={{
+                    background: "var(--ms-surface, #FFFFFF)",
+                    border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.25))",
+                    borderRadius: "16px",
+                    overflow: "hidden",
+                    boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: "14px 18px",
+                      borderBottom: "1px solid var(--ms-border, rgba(196, 154, 108, 0.18))",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <h2
+                      style={{
+                        margin: 0,
+                        fontSize: "0.98rem",
+                        fontWeight: 700,
+                        color: "var(--ms-text-main, #241A14)",
+                      }}
+                    >
+                      Upcoming Fees &amp; Dues
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("fees")}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        color: "var(--theme-color-900)",
+                        fontWeight: 700,
+                        fontSize: "0.8rem",
+                        cursor: "pointer",
+                        padding: 0,
+                      }}
+                    >
+                      View All →
+                    </button>
+                  </div>
+
+                  {displayFees.length === 0 ? (
+                    <div
+                      style={{
+                        padding: "26px 18px",
+                        textAlign: "center",
+                        fontSize: "0.84rem",
+                        color: "var(--ms-text-muted, #8C7A6A)",
+                      }}
+                    >
+                      No fee obligations assigned right now.
+                    </div>
+                  ) : (
+                    <div>
+                      {displayFees.slice(0, 4).map((fee, idx) => (
+                        <div
+                          key={fee.id}
+                          style={{
+                            padding: "13px 18px",
+                            borderTop:
+                              idx > 0
+                                ? "1px solid var(--ms-border, rgba(196, 154, 108, 0.15))"
+                                : "none",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: "12px",
+                          }}
+                        >
+                          <div style={{ minWidth: 0 }}>
+                            <h4
+                              style={{
+                                margin: 0,
+                                fontSize: "0.9rem",
+                                fontWeight: 700,
+                                color: "var(--ms-text-main, #241A14)",
+                                textTransform: "capitalize",
+                              }}
+                            >
+                              {fee.title}
+                            </h4>
+                            <span
+                              style={{
+                                fontSize: "0.75rem",
+                                color: "var(--ms-text-muted, #66564A)",
+                                marginTop: "2px",
+                                display: "block",
+                              }}
+                            >
+                              {(() => {
+                                const feeRow = fee as unknown as Record<string, unknown>;
+                                const dueDate = formatCompactDate(fee.dueDate || feeRow["due_date"]);
+                                const paidDate = formatCompactDate(feeRow["paid_date"]);
+                                if (fee.status === "paid") {
+                                  return paidDate
+                                    ? `Paid on ${paidDate}`
+                                    : dueDate
+                                      ? `Due: ${dueDate}`
+                                      : "Settled";
+                                }
+                                return dueDate ? `Due: ${dueDate}` : "No due date";
+                              })()}
+                            </span>
+                          </div>
+                          <div style={{ textAlign: "right", flexShrink: 0 }}>
+                            <p
+                              style={{
+                                margin: "0 0 4px",
+                                fontSize: "0.95rem",
+                                fontWeight: 800,
+                                color: "var(--ms-text-main, #241A14)",
+                                fontVariantNumeric: "tabular-nums",
+                              }}
+                            >
+                              {formatTaka(fee.approvedPartialAmount || fee.amount, false)}
+                            </p>
+                            <StatusBadge status={mapFeeStatus(fee.status)} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* RECENT ACTIVITY */}
+                <div
+                  style={{
+                    background: "var(--ms-surface, #FFFFFF)",
+                    border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.25))",
+                    borderRadius: "16px",
+                    overflow: "hidden",
+                    boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: "14px 18px",
+                      borderBottom: "1px solid var(--ms-border, rgba(196, 154, 108, 0.18))",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <h2
+                      style={{
+                        margin: 0,
+                        fontSize: "0.98rem",
+                        fontWeight: 700,
+                        color: "var(--ms-text-main, #241A14)",
+                      }}
+                    >
+                      Recent Activity
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("transactions")}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        color: "var(--theme-color-900)",
+                        fontWeight: 700,
+                        fontSize: "0.8rem",
+                        cursor: "pointer",
+                        padding: 0,
+                      }}
+                    >
+                      History →
+                    </button>
+                  </div>
+
+                  {displayTxns.length === 0 ? (
+                    <div
+                      style={{
+                        padding: "26px 18px",
+                        textAlign: "center",
+                        fontSize: "0.84rem",
+                        color: "var(--ms-text-muted, #8C7A6A)",
+                      }}
+                    >
+                      No recent transactions yet.
+                    </div>
+                  ) : (
+                    <div>
+                      {displayTxns.slice(0, 4).map((txn, idx) => (
+                        <div
+                          key={txn.id}
+                          style={{
+                            padding: "13px 18px",
+                            borderTop:
+                              idx > 0
+                                ? "1px solid var(--ms-border, rgba(196, 154, 108, 0.15))"
+                                : "none",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: "12px",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: "11px", minWidth: 0 }}>
+                            <div
+                              style={{
+                                width: "34px",
+                                height: "34px",
+                                borderRadius: "9px",
+                                background:
+                                  txn.type === "donation"
+                                    ? "rgba(247, 183, 51, 0.14)"
+                                    : "rgba(211, 84, 0, 0.08)",
+                                display: "grid",
+                                placeItems: "center",
+                                color: "var(--theme-color-900)",
+                                flexShrink: 0,
+                              }}
+                            >
+                              {txn.type === "donation" ? (
+                                <HeartHandshake size={16} />
+                              ) : (
+                                <FileText size={16} />
+                              )}
+                            </div>
+                            <div style={{ minWidth: 0 }}>
+                              <h4
+                                style={{
+                                  margin: 0,
+                                  fontSize: "0.88rem",
+                                  fontWeight: 700,
+                                  color: "var(--ms-text-main, #241A14)",
+                                  whiteSpace: "nowrap",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                }}
+                              >
+                                {txn.title}
+                              </h4>
+                              <span
+                                style={{
+                                  fontSize: "0.74rem",
+                                  color: "var(--ms-text-muted, #66564A)",
+                                  display: "block",
+                                  marginTop: "2px",
+                                }}
+                              >
+                                {(() => {
+                                  const txnRow = txn as unknown as Record<string, unknown>;
+                                  const dateText = formatCompactDate(
+                                    txn.date || txnRow["occurred_at"] || txnRow["created_at"],
+                                  );
+                                  const methodText = String(
+                                    txn.method ||
+                                      txnRow["payment_method"] ||
+                                      (txn.type === "donation" ? "Available Balance" : ""),
+                                  ).trim();
+                                  return [dateText, methodText].filter(Boolean).join(" • ");
+                                })()}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div style={{ textAlign: "right", flexShrink: 0 }}>
+                            <p
+                              style={{
+                                margin: "0 0 4px",
+                                fontSize: "0.94rem",
+                                fontWeight: 800,
+                                color: "var(--ms-text-main, #241A14)",
+                                fontVariantNumeric: "tabular-nums",
+                              }}
+                            >
+                              {formatTaka(txn.amount, false)}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => onOpenReceipt(txn)}
+                              style={{
+                                background: "var(--theme-color-50, #FDF9F3)",
+                                border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.3))",
+                                color: "var(--theme-color-900)",
+                                fontSize: "0.7rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                                padding: "2px 8px",
+                                borderRadius: "6px",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                              }}
+                            >
+                              <FileText size={11} /> Receipt
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          );
+        })()}
 
       {/* 2. FEES & DUES TAB */}
 
@@ -2420,7 +2799,7 @@ export function StudentPanel({
                                     marginRight: "8px",
                                   }}
                                 >
-                                  {formatTaka(fee.originalAmount, false)}
+                                  {formatTaka(fee.originalAmount ?? fee.amount, false)}
                                 </span>
 
                                 <span
@@ -2444,7 +2823,7 @@ export function StudentPanel({
                                     fontFeatureSettings: "'tnum'",
                                   }}
                                 >
-                                  {formatTaka(fee.originalAmount, false)}
+                                  {formatTaka(fee.originalAmount ?? fee.amount, false)}
                                 </span>
 
                                 <div
@@ -2462,7 +2841,7 @@ export function StudentPanel({
                                   fontFeatureSettings: "'tnum'",
                                 }}
                               >
-                                {formatTaka(fee.amount, false)}
+                                {formatTaka(fee.amount ?? fee.originalAmount, false)}
                               </span>
                             )}
                           </div>
@@ -2684,7 +3063,7 @@ export function StudentPanel({
 
                             <p style={{ margin: "2px 0 0", fontSize: "0.82rem", color: "#66564A" }}>
                               Requested: {formatTaka(app.requestedAmount, false)} (Original:{" "}
-                              {formatTaka(app.originalAmount, false)}) • Submitted {app.submittedAt}
+                              {formatTaka(app.originalAmount ?? app.requestedAmount, false)}) • Submitted {app.submittedAt}
                             </p>
                           </div>
 
@@ -2946,7 +3325,7 @@ export function StudentPanel({
                   margin: "2px 0 0",
                 }}
               >
-                {store.donations.points} Pts
+                {displayDonationPoints} Pts
               </div>
             </div>
           </div>
@@ -3012,7 +3391,7 @@ export function StudentPanel({
                     margin: "4px 0 2px",
                   }}
                 >
-                  #{store.donations.rankClass}
+                  #{isDemoUser ? store.donations.rankClass : currentUserRank}
                 </h3>
 
                 <span
@@ -3356,56 +3735,113 @@ export function StudentPanel({
                   </div>
                 </div>
 
-                {/* PAYMENT METHOD SELECTOR (SUPPORTING BKASH) */}
+                {/* PAYMENT SOURCE (DIRECT WALLET DEDUCTION) */}
 
-                <div>
-                  <label
+                <div
+                  style={{
+                    background: "var(--theme-color-50)",
+                    border:
+                      !isDemoUser && donationAmount > displayBalances.availableBalance
+                        ? "1px solid rgba(185, 28, 28, 0.35)"
+                        : "1px solid rgba(196, 154, 108, 0.4)",
+                    borderRadius: "10px",
+                    padding: "12px 14px",
+                  }}
+                >
+                  <div
                     style={{
-                      fontSize: "0.82rem",
-                      fontWeight: 700,
-                      color: "#241A14",
-                      display: "block",
-                      marginBottom: "6px",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "12px",
+                      flexWrap: "wrap",
                     }}
                   >
-                    Payment Method
-                  </label>
+                    <div>
+                      <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "#241A14" }}>
+                        Payment Source: Available Balance (Primary Wallet)
+                      </div>
+                      <div style={{ fontSize: "0.78rem", color: "#66564A", marginTop: "2px" }}>
+                        Current balance:{" "}
+                        <strong style={{ color: "#241A14" }}>
+                          {formatTaka(displayBalances.availableBalance, false)}
+                        </strong>
+                        {Number.isFinite(donationAmount) &&
+                          donationAmount >= 10 &&
+                          displayBalances.availableBalance >= donationAmount && (
+                            <>
+                              {" · "}After donation:{" "}
+                              <strong style={{ color: "#047857" }}>
+                                {formatTaka(
+                                  displayBalances.availableBalance - donationAmount,
+                                  false,
+                                )}
+                              </strong>
+                            </>
+                          )}
+                      </div>
+                    </div>
 
-                  <select
-                    value={donationMethod}
+                    {!isDemoUser && donationAmount > displayBalances.availableBalance && (
+                      <button
+                        type="button"
+                        onClick={() => setShowTopUpModal(true)}
+                        style={{
+                          padding: "7px 12px",
+                          borderRadius: "8px",
+                          border: "none",
+                          background: "var(--theme-color-900)",
+                          color: "#FFFFFF",
+                          fontSize: "0.78rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Top Up Wallet
+                      </button>
+                    )}
+                  </div>
 
-                    onChange={(e) => setDonationMethod(e.target.value)}
+                  {!isDemoUser && donationAmount > displayBalances.availableBalance && (
+                    <div
+                      style={{
+                        marginTop: "8px",
+                        fontSize: "0.78rem",
+                        fontWeight: 600,
+                        color: "#B91C1C",
+                      }}
+                    >
+                      Insufficient available balance. Top up your wallet to donate{" "}
+                      {formatTaka(donationAmount, false)}.
+                    </div>
+                  )}
+                </div>
 
+                {donationError && (
+                  <div
                     style={{
-                      width: "100%",
-                      padding: "10px 14px",
-                      background: "var(--theme-color-50)",
-                      border: "1px solid rgba(196, 154, 108, 0.4)",
+                      padding: "10px 12px",
                       borderRadius: "10px",
-                      color: "#241A14",
-                      outline: "none",
-                      fontSize: "0.9rem",
+                      background: "rgba(185, 28, 28, 0.08)",
+                      border: "1px solid rgba(185, 28, 28, 0.25)",
+                      color: "#B91C1C",
+                      fontSize: "0.82rem",
                       fontWeight: 600,
                     }}
                   >
-                    <option value="bKash Mobile Banking">
-                      bKash Mobile Banking (Primary Gateway)
-                    </option>
-
-                    <option value="Dutch-Bangla Rocket">Dutch-Bangla Rocket</option>
-
-                    <option value="City Bank Visa Debit">City Bank Visa Debit</option>
-
-                    <option value="Neo Wallet Balance">
-                      Total Paid This Month Balance (
-                      {formatTaka(displayBalances.paidThisMonth, false)})
-                    </option>
-                  </select>
-                </div>
+                    {donationError}
+                  </div>
+                )}
 
                 <button
                   type="submit"
                   className="ms-btn-primary"
+                  disabled={
+                    isDonating ||
+                    !Number.isFinite(donationAmount) ||
+                    donationAmount < 10 ||
+                    (!isDemoUser && donationAmount > displayBalances.availableBalance)
+                  }
                   style={{
                     background: "var(--theme-color-900)",
                     color: "#FFFFFF",
@@ -3418,126 +3854,44 @@ export function StudentPanel({
                     alignItems: "center",
                     justifyContent: "center",
                     gap: "8px",
+                    opacity:
+                      isDonating ||
+                      !Number.isFinite(donationAmount) ||
+                      donationAmount < 10 ||
+                      (!isDemoUser && donationAmount > displayBalances.availableBalance)
+                        ? 0.55
+                        : 1,
+                    cursor:
+                      isDonating ||
+                      !Number.isFinite(donationAmount) ||
+                      donationAmount < 10 ||
+                      (!isDemoUser && donationAmount > displayBalances.availableBalance)
+                        ? "not-allowed"
+                        : "pointer",
                   }}
                 >
-                  <HeartHandshake size={18} /> Confirm Contribution of{" "}
-                  {formatTaka(donationAmount, false)}
+                  {isDonating ? (
+                    <>
+                      <Loader2 size={18} className="animate-spin" /> Processing...
+                    </>
+                  ) : (
+                    <>
+                      <HeartHandshake size={18} /> Confirm Contribution of{" "}
+                      {formatTaka(donationAmount, false)}
+                    </>
+                  )}
                 </button>
               </form>
             </div>
 
-            {/* TOP CONTRIBUTORS LEADERBOARD */}
-
-            <div
-              style={{
-                background: "#FFFFFF",
-                border: "1px solid rgba(196, 154, 108, 0.3)",
-                borderRadius: "16px",
-                padding: "20px",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: "14px",
-                }}
-              >
-                <h3 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 700, color: "#241A14" }}>
-                  Department Top Contributors
-                </h3>
-
-                <span
-                  style={{
-                    fontSize: "0.75rem",
-                    background: "var(--theme-color-50)",
-                    color: "var(--theme-color-900)",
-                    padding: "3px 10px",
-                    borderRadius: "999px",
-                    fontWeight: 700,
-                    border: "1px solid rgba(211, 84, 0, 0.3)",
-                  }}
-                >
-                  Dhaka City College CSE
-                </span>
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                {[
-                  { rank: 1, name: "Tanvir Rahman", points: 25, amount: 2500, avatar: "🥇" },
-
-                  { rank: 2, name: "Anika Tabassum", points: 12, amount: 1200, avatar: "🥈" },
-
-                  {
-                    rank: 3,
-                    name: store.studentProfile.name + " (You)",
-                    points: store.donations.points,
-                    amount: store.donations.totalDonated,
-                    avatar: "🥉",
-                  },
-
-                  { rank: 4, name: "Sajid Khan", points: 4, amount: 400, avatar: "4" },
-
-                  { rank: 5, name: "Aria Rahman", points: 2, amount: 200, avatar: "5" },
-                ].map((user) => (
-                  <div
-                    key={user.rank}
-
-                    style={{
-                      display: "flex",
-
-                      justifyContent: "space-between",
-
-                      alignItems: "center",
-
-                      padding: "12px 14px",
-
-                      background:
-                        user.rank === 3 ? "var(--theme-color-50)" : "var(--theme-color-50)",
-
-                      borderRadius: "10px",
-
-                      border:
-                        user.rank === 3
-                          ? "1.5px solid var(--theme-color-900)"
-                          : "1px solid rgba(196, 154, 108, 0.2)",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                      <span style={{ fontSize: "1.1rem" }}>{user.avatar}</span>
-
-                      <div>
-                        <h5
-                          style={{
-                            margin: 0,
-                            fontSize: "0.9rem",
-                            fontWeight: 700,
-                            color: "#241A14",
-                          }}
-                        >
-                          {user.name}
-                        </h5>
-
-                        <span style={{ fontSize: "0.78rem", color: "#66564A" }}>
-                          {formatTaka(user.amount, false)} Total Donated
-                        </span>
-                      </div>
-                    </div>
-
-                    <span
-                      style={{
-                        fontWeight: 800,
-                        color: "var(--theme-color-900)",
-                        fontSize: "0.92rem",
-                      }}
-                    >
-                      {user.points} Impact Pts
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
+            {/* TOP CONTRIBUTORS LEADERBOARD (REAL-TIME FLIP ANIMATED) */}
+            <AnimatedLeaderboard
+              entries={leaderboardEntries}
+              title="Department Top Contributors"
+              badgeText={
+                store.currentSessionUser?.institutionName || "Dhaka City College CSE"
+              }
+            />
           </div>
         </div>
       )}
@@ -3546,254 +3900,491 @@ export function StudentPanel({
 
       {activeTab === "transactions" &&
         (() => {
-          // Filter Transactions
+          type NormalizedTxn = {
+            raw: Transaction;
+            id: string;
+            refDisplay: string;
+            receiptNumber: string | null;
+            title: string;
+            dateLabel: string;
+            timeLabel: string;
+            dateSearchText: string;
+            category: "fee" | "wallet" | "donation" | "refund";
+            methodLabel: string;
+            amount: number;
+            status: "completed" | "pending" | "failed" | "refunded";
+          };
 
-          const filteredTxns = displayTxns.filter((t) => {
-            if (txnFilter === "paid") {
-              if (t.status !== "Success" || (t.type !== "fee" && t.type !== undefined))
-                return false;
-            } else if (txnFilter === "pending") {
-              if (t.status !== "Pending") return false;
-            } else if (txnFilter === "failed") {
-              if (t.status !== "Failed") return false;
-            } else if (txnFilter === "refunded") {
-              if (t.status !== "Refunded" && t.type !== "refund") return false;
-            } else if (txnFilter === "donation") {
-              if (t.type !== "donation") return false;
-            }
+          const formatMethodLabel = (rawMethod: string): string => {
+            const m = rawMethod.trim().toLowerCase();
+            if (!m) return "Neo Wallet";
+            if (m.includes("moneybag")) return "Moneybag";
+            if (m.includes("ssl")) return "SSLCommerz";
+            if (m.includes("bkash")) return "bKash";
+            if (m.includes("nagad")) return "Nagad";
+            if (m.includes("rocket")) return "Rocket";
+            if (m.includes("wallet")) return "Neo Wallet";
+            if (m.includes("card") || m.includes("visa") || m.includes("master")) return "Card";
+            return rawMethod.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+          };
 
-            if (txnSearchQuery.trim()) {
-              const q = txnSearchQuery.toLowerCase().trim();
+          const normalizedTxns: NormalizedTxn[] = displayTxns.map((t) => {
+            const rec = t as unknown as Record<string, unknown>;
+            const rawId = String(rec["id"] ?? "");
+            const receiptNum =
+              (typeof rec["receiptNumber"] === "string" && rec["receiptNumber"].trim()) ||
+              (typeof rec["receipt_number"] === "string" && rec["receipt_number"].trim()) ||
+              null;
+            const rawTitle = String(rec["title"] ?? "Institutional Transaction").trim();
+            const rawStatus = String(rec["status"] ?? "completed").trim().toLowerCase();
+            const status: NormalizedTxn["status"] =
+              rawStatus === "refunded"
+                ? "refunded"
+                : rawStatus === "pending" || rawStatus === "processing"
+                  ? "pending"
+                  : rawStatus === "failed" || rawStatus === "cancelled" || rawStatus === "declined"
+                    ? "failed"
+                    : "completed";
 
-              const matchId = t.id.toLowerCase().includes(q);
+            const rawType = String(rec["type"] ?? "").trim().toLowerCase();
+            const rawKind = String(rec["kind"] ?? "").trim().toLowerCase();
+            const titleLower = rawTitle.toLowerCase();
+            const category: NormalizedTxn["category"] =
+              status === "refunded" || rawType === "refund" || rawKind === "refund"
+                ? "refund"
+                : rawType === "wallet" ||
+                    rawType === "topup" ||
+                    rawType === "top_up" ||
+                    rawType === "credit" ||
+                    rawKind === "topup" ||
+                    rawKind === "wallet_topup" ||
+                    titleLower.includes("top-up") ||
+                    titleLower.includes("top up") ||
+                    titleLower.includes("topup")
+                  ? "wallet"
+                  : rawType === "donation" ||
+                      rawKind === "donation" ||
+                      titleLower.includes("donation") ||
+                      titleLower.includes("welfare")
+                    ? "donation"
+                    : "fee";
 
-              const matchTitle = t.title.toLowerCase().includes(q);
-
-              const matchDate = t.date.toLowerCase().includes(q);
-
-              const matchAmount =
-                t.amount.toString().includes(q) ||
-                formatTaka(t.amount, false).toLowerCase().includes(q);
-
-              const matchMethod = t.method.toLowerCase().includes(q);
-
-              const matchReceipt = (t.receiptNumber || "").toLowerCase().includes(q);
-
-              if (
-                !matchId &&
-                !matchTitle &&
-                !matchDate &&
-                !matchAmount &&
-                !matchMethod &&
-                !matchReceipt
-              ) {
-                return false;
+            const rawDateValue =
+              (typeof rec["date"] === "string" && rec["date"].trim()) ||
+              (typeof rec["occurred_at"] === "string" && rec["occurred_at"].trim()) ||
+              (typeof rec["created_at"] === "string" && rec["created_at"].trim()) ||
+              "";
+            let dateLabel = "—";
+            let timeLabel = "";
+            if (rawDateValue) {
+              const parsed = new Date(rawDateValue);
+              if (!Number.isNaN(parsed.getTime())) {
+                dateLabel = parsed.toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                });
+                timeLabel = parsed.toLocaleTimeString("en-US", {
+                  hour: "numeric",
+                  minute: "2-digit",
+                });
+              } else {
+                dateLabel = rawDateValue;
               }
             }
 
+            const rawMethod =
+              (typeof rec["method"] === "string" && rec["method"].trim()) ||
+              (typeof rec["payment_method"] === "string" && rec["payment_method"].trim()) ||
+              (typeof rec["gateway"] === "string" && rec["gateway"].trim()) ||
+              (category === "wallet" ? "Moneybag" : "Neo Wallet");
+
+            const isUuid =
+              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId);
+            const refDisplay =
+              receiptNum ||
+              (isUuid ? `TXN-${rawId.slice(0, 8).toUpperCase()}` : rawId || "TXN-RECORD");
+
+            return {
+              raw: t,
+              id: rawId,
+              refDisplay,
+              receiptNumber: receiptNum,
+              title: rawTitle,
+              dateLabel,
+              timeLabel,
+              dateSearchText: `${dateLabel} ${timeLabel} ${rawDateValue}`.toLowerCase(),
+              category,
+              methodLabel: formatMethodLabel(rawMethod),
+              amount: Number(rec["amount"] ?? 0),
+              status,
+            };
+          });
+
+          const filteredTxns = normalizedTxns.filter((t) => {
+            if (txnFilter === "paid" && !(t.status === "completed" && t.category === "fee")) {
+              return false;
+            }
+            if (txnFilter === "wallet" && t.category !== "wallet") return false;
+            if (txnFilter === "pending" && t.status !== "pending") return false;
+            if (txnFilter === "failed" && t.status !== "failed") return false;
+            if (txnFilter === "refunded" && !(t.status === "refunded" || t.category === "refund")) {
+              return false;
+            }
+            if (txnFilter === "donation" && t.category !== "donation") return false;
+
+            if (txnSearchQuery.trim()) {
+              const q = txnSearchQuery.toLowerCase().trim();
+              const hay = [
+                t.id,
+                t.refDisplay,
+                t.receiptNumber ?? "",
+                t.title,
+                t.dateSearchText,
+                t.methodLabel,
+                t.category,
+                t.status,
+                String(t.amount),
+                formatTaka(t.amount, false),
+              ]
+                .join(" ")
+                .toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
             return true;
           });
 
-          const totalTxns = displayTxns.length;
-
-          const totalSettled = displayTxns
-            .filter((t) => t.status === "Success")
+          const totalTxns = normalizedTxns.length;
+          const totalSettled = normalizedTxns
+            .filter((t) => t.status === "completed")
             .reduce((sum, t) => sum + t.amount, 0);
-
-          const totalRefunded = displayTxns
-            .filter((t) => t.status === "Refunded" || t.type === "refund")
+          const totalRefunded = normalizedTxns
+            .filter((t) => t.status === "refunded" || t.category === "refund")
             .reduce((sum, t) => sum + t.amount, 0);
+          const totalPending = normalizedTxns.filter((t) => t.status === "pending").length;
 
-          const totalPending = displayTxns.filter((t) => t.status === "Pending").length;
+          const categoryMeta: Record<
+            NormalizedTxn["category"],
+            { label: string; bg: string; color: string; border: string }
+          > = {
+            fee: {
+              label: "Fee Payment",
+              bg: "rgba(211, 84, 0, 0.1)",
+              color: "#B45309",
+              border: "rgba(211, 84, 0, 0.25)",
+            },
+            wallet: {
+              label: "Wallet Top-Up",
+              bg: "rgba(16, 185, 129, 0.1)",
+              color: "#047857",
+              border: "rgba(16, 185, 129, 0.28)",
+            },
+            donation: {
+              label: "Donation",
+              bg: "rgba(124, 58, 237, 0.1)",
+              color: "#6D28D9",
+              border: "rgba(124, 58, 237, 0.25)",
+            },
+            refund: {
+              label: "Refund",
+              bg: "rgba(37, 99, 235, 0.1)",
+              color: "#1D4ED8",
+              border: "rgba(37, 99, 235, 0.25)",
+            },
+          };
+
+          const kpiCardStyle: React.CSSProperties = {
+            background: "var(--ms-surface, #FFFFFF)",
+            border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.28))",
+            borderRadius: "16px",
+            padding: "18px 20px",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            gap: "10px",
+            boxShadow: "0 1px 2px rgba(24, 18, 14, 0.04)",
+          };
 
           return (
-            <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-              {/* PAGE HEADER */}
+            <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+              <style>{`
+                .neo-txn-row { transition: background 120ms ease; }
+                .neo-txn-row:hover { background: rgba(211, 84, 0, 0.03); }
+              `}</style>
 
+              {/* EXECUTIVE PAGE HEADER */}
               <div
                 style={{
+                  background: "var(--ms-surface, #FFFFFF)",
+                  border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.28))",
+                  borderRadius: "16px",
+                  padding: "20px 22px",
                   display: "flex",
                   justifyContent: "space-between",
-                  alignItems: "flex-start",
+                  alignItems: "center",
                   flexWrap: "wrap",
                   gap: "16px",
+                  boxShadow: "0 1px 2px rgba(24, 18, 14, 0.04)",
                 }}
               >
-                <div>
-                  <h1 style={{ margin: 0, fontSize: "1.6rem", fontWeight: 800, color: "#241A14" }}>
-                    Institutional Transaction History & Digital Receipts
-                  </h1>
-
-                  <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "#66564A" }}>
-                    Real-time ledger of student fee payments, wallet top-ups, refunds, and welfare
-                    contributions with cryptographically signed official receipts.
-                  </p>
-                </div>
-
-                <div style={{ display: "flex", gap: "10px" }}>
-                  <span
+                <div style={{ display: "flex", alignItems: "center", gap: "14px", minWidth: 0 }}>
+                  <div
                     style={{
-                      fontSize: "0.78rem",
-                      background: "var(--theme-color-50)",
-                      border: "1px solid rgba(196, 154, 108, 0.4)",
-                      padding: "6px 14px",
-                      borderRadius: "999px",
-                      fontWeight: 700,
-                      color: "#241A14",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
+                      width: 46,
+                      height: 46,
+                      flexShrink: 0,
+                      borderRadius: 13,
+                      display: "grid",
+                      placeItems: "center",
+                      background: "var(--theme-transparent, rgba(211, 84, 0, 0.1))",
+                      color: "var(--theme-color-900, #D35400)",
+                      border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.28))",
                     }}
                   >
-                    <ShieldCheck size={14} style={{ color: "#047857" }} /> Verified Audit Ledger
-                  </span>
+                    <Receipt size={22} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <h1
+                      style={{
+                        margin: 0,
+                        fontSize: "1.35rem",
+                        fontWeight: 800,
+                        color: "var(--ms-text-main, #241A14)",
+                        letterSpacing: "-0.02em",
+                        lineHeight: 1.2,
+                      }}
+                    >
+                      Transaction History &amp; Digital Receipts
+                    </h1>
+                    <p
+                      style={{
+                        margin: "4px 0 0",
+                        fontSize: "0.84rem",
+                        color: "var(--ms-text-muted, #66564A)",
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      Real-time ledger of fee payments, wallet top-ups, welfare donations, and
+                      verified official PDF receipts.
+                    </p>
+                  </div>
                 </div>
+
+                <span
+                  style={{
+                    fontSize: "0.78rem",
+                    background: "rgba(16, 185, 129, 0.09)",
+                    border: "1px solid rgba(16, 185, 129, 0.28)",
+                    padding: "7px 14px",
+                    borderRadius: "999px",
+                    fontWeight: 700,
+                    color: "#047857",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <ShieldCheck size={15} /> Verified Audit Ledger
+                </span>
               </div>
 
               {/* METRIC SUMMARY CARDS */}
-
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
                   gap: "14px",
                 }}
               >
-                <div
-                  style={{
-                    background: "#FFFFFF",
-                    border: "1px solid rgba(196, 154, 108, 0.3)",
-                    borderRadius: "14px",
-                    padding: "18px",
-                  }}
-                >
-                  <span
+                <div style={kpiCardStyle}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 800,
+                        color: "var(--ms-text-muted, #66564A)",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.06em",
+                      }}
+                    >
+                      Total Logged
+                    </span>
+                    <span
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 9,
+                        display: "grid",
+                        placeItems: "center",
+                        background: "rgba(37, 99, 235, 0.1)",
+                        color: "#1D4ED8",
+                      }}
+                    >
+                      <FileText size={16} />
+                    </span>
+                  </div>
+                  <div
                     style={{
-                      fontSize: "0.74rem",
-                      fontWeight: 700,
-                      color: "#8C7A6A",
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    Total Logged Transactions
-                  </span>
-
-                  <h3
-                    style={{
-                      margin: "4px 0 0",
-                      fontSize: "1.6rem",
+                      fontSize: "1.65rem",
                       fontWeight: 800,
-                      color: "#241A14",
+                      color: "var(--ms-text-main, #241A14)",
+                      fontVariantNumeric: "tabular-nums",
+                      lineHeight: 1.1,
                     }}
                   >
                     {totalTxns} Record{totalTxns !== 1 ? "s" : ""}
-                  </h3>
+                  </div>
+                  <span style={{ fontSize: "0.76rem", color: "var(--ms-text-muted, #66564A)" }}>
+                    Across fees, top-ups &amp; donations
+                  </span>
                 </div>
 
-                <div
-                  style={{
-                    background: "#FFFFFF",
-                    border: "1px solid rgba(196, 154, 108, 0.3)",
-                    borderRadius: "14px",
-                    padding: "18px",
-                  }}
-                >
-                  <span
+                <div style={kpiCardStyle}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 800,
+                        color: "var(--ms-text-muted, #66564A)",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.06em",
+                      }}
+                    >
+                      Total Settled
+                    </span>
+                    <span
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 9,
+                        display: "grid",
+                        placeItems: "center",
+                        background: "rgba(16, 185, 129, 0.12)",
+                        color: "#047857",
+                      }}
+                    >
+                      <CheckCircle2 size={16} />
+                    </span>
+                  </div>
+                  <div
                     style={{
-                      fontSize: "0.74rem",
-                      fontWeight: 700,
-                      color: "#8C7A6A",
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    Total Paid & Settled
-                  </span>
-
-                  <h3
-                    style={{
-                      margin: "4px 0 0",
-                      fontSize: "1.6rem",
+                      fontSize: "1.65rem",
                       fontWeight: 800,
                       color: "#047857",
-                      fontFeatureSettings: "'tnum'",
+                      fontVariantNumeric: "tabular-nums",
+                      lineHeight: 1.1,
                     }}
                   >
                     {formatTaka(totalSettled, false)}
-                  </h3>
+                  </div>
+                  <span style={{ fontSize: "0.76rem", color: "var(--ms-text-muted, #66564A)" }}>
+                    {normalizedTxns.filter((t) => t.status === "completed").length} completed
+                    transaction(s)
+                  </span>
                 </div>
 
-                <div
-                  style={{
-                    background: "#FFFFFF",
-                    border: "1px solid rgba(196, 154, 108, 0.3)",
-                    borderRadius: "14px",
-                    padding: "18px",
-                  }}
-                >
-                  <span
+                <div style={kpiCardStyle}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 800,
+                        color: "var(--ms-text-muted, #66564A)",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.06em",
+                      }}
+                    >
+                      Total Refunded
+                    </span>
+                    <span
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 9,
+                        display: "grid",
+                        placeItems: "center",
+                        background: "var(--theme-transparent, rgba(211, 84, 0, 0.1))",
+                        color: "var(--theme-color-900, #D35400)",
+                      }}
+                    >
+                      <Wallet size={16} />
+                    </span>
+                  </div>
+                  <div
                     style={{
-                      fontSize: "0.74rem",
-                      fontWeight: 700,
-                      color: "#8C7A6A",
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    Total Refunded Amount
-                  </span>
-
-                  <h3
-                    style={{
-                      margin: "4px 0 0",
-                      fontSize: "1.6rem",
+                      fontSize: "1.65rem",
                       fontWeight: 800,
-                      color: "var(--theme-color-900)",
-                      fontFeatureSettings: "'tnum'",
+                      color:
+                        totalRefunded > 0
+                          ? "var(--theme-color-900, #D35400)"
+                          : "var(--ms-text-main, #241A14)",
+                      fontVariantNumeric: "tabular-nums",
+                      lineHeight: 1.1,
                     }}
                   >
                     {formatTaka(totalRefunded, false)}
-                  </h3>
+                  </div>
+                  <span style={{ fontSize: "0.76rem", color: "var(--ms-text-muted, #66564A)" }}>
+                    {totalRefunded > 0 ? "Credited back to account" : "No refunds issued"}
+                  </span>
                 </div>
 
-                <div
-                  style={{
-                    background: "#FFFFFF",
-                    border: "1px solid rgba(196, 154, 108, 0.3)",
-                    borderRadius: "14px",
-                    padding: "18px",
-                  }}
-                >
-                  <span
+                <div style={kpiCardStyle}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 800,
+                        color: "var(--ms-text-muted, #66564A)",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.06em",
+                      }}
+                    >
+                      Pending
+                    </span>
+                    <span
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 9,
+                        display: "grid",
+                        placeItems: "center",
+                        background:
+                          totalPending > 0
+                            ? "rgba(245, 158, 11, 0.14)"
+                            : "rgba(16, 185, 129, 0.1)",
+                        color: totalPending > 0 ? "#B45309" : "#047857",
+                      }}
+                    >
+                      <Clock size={16} />
+                    </span>
+                  </div>
+                  <div
                     style={{
-                      fontSize: "0.74rem",
-                      fontWeight: 700,
-                      color: "#8C7A6A",
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    Pending Transactions
-                  </span>
-
-                  <h3
-                    style={{
-                      margin: "4px 0 0",
-                      fontSize: "1.6rem",
+                      fontSize: "1.65rem",
                       fontWeight: 800,
-                      color: "#9A6600",
+                      color: totalPending > 0 ? "#B45309" : "var(--ms-text-main, #241A14)",
+                      fontVariantNumeric: "tabular-nums",
+                      lineHeight: 1.1,
                     }}
                   >
                     {totalPending} Item{totalPending !== 1 ? "s" : ""}
-                  </h3>
+                  </div>
+                  <span style={{ fontSize: "0.76rem", color: "var(--ms-text-muted, #66564A)" }}>
+                    {totalPending > 0 ? "Awaiting gateway settlement" : "All transactions settled"}
+                  </span>
                 </div>
               </div>
 
               {/* FILTER PILLS & MULTI-FIELD SEARCH BAR */}
-
               <div
                 style={{
-                  background: "#FFFFFF",
-                  border: "1px solid rgba(196, 154, 108, 0.3)",
+                  background: "var(--ms-surface, #FFFFFF)",
+                  border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.28))",
                   borderRadius: "16px",
-                  padding: "18px 20px",
+                  padding: "14px 18px",
+                  boxShadow: "0 1px 2px rgba(24, 18, 14, 0.04)",
                 }}
               >
                 <div
@@ -3802,108 +4393,93 @@ export function StudentPanel({
                     justifyContent: "space-between",
                     alignItems: "center",
                     flexWrap: "wrap",
-                    gap: "16px",
+                    gap: "12px",
                   }}
                 >
                   {/* FILTER PILLS */}
-
                   <div
-                    style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}
+                    style={{ display: "flex", gap: "7px", flexWrap: "wrap", alignItems: "center" }}
                   >
-                    {[
-                      { id: "all", label: "All Transactions", count: displayTxns.length },
-
-                      {
-                        id: "paid",
-                        label: "Paid Fees",
-                        count: displayTxns.filter(
-                          (t) => t.status === "Success" && (t.type === "fee" || !t.type),
-                        ).length,
-                      },
-
-                      {
-                        id: "pending",
-                        label: "Pending",
-                        count: displayTxns.filter((t) => t.status === "Pending").length,
-                      },
-
-                      {
-                        id: "failed",
-                        label: "Failed",
-                        count: displayTxns.filter((t) => t.status === "Failed").length,
-                      },
-
-                      {
-                        id: "refunded",
-                        label: "Refunded",
-                        count: displayTxns.filter(
-                          (t) => t.status === "Refunded" || t.type === "refund",
-                        ).length,
-                      },
-
-                      {
-                        id: "donation",
-                        label: "Donation",
-                        count: displayTxns.filter((t) => t.type === "donation").length,
-                      },
-                    ].map((filterTab) => {
+                    {(
+                      [
+                        { id: "all", label: "All", count: normalizedTxns.length },
+                        {
+                          id: "paid",
+                          label: "Fee Payments",
+                          count: normalizedTxns.filter(
+                            (t) => t.status === "completed" && t.category === "fee",
+                          ).length,
+                        },
+                        {
+                          id: "wallet",
+                          label: "Wallet Top-Ups",
+                          count: normalizedTxns.filter((t) => t.category === "wallet").length,
+                        },
+                        {
+                          id: "donation",
+                          label: "Donations",
+                          count: normalizedTxns.filter((t) => t.category === "donation").length,
+                        },
+                        {
+                          id: "pending",
+                          label: "Pending",
+                          count: totalPending,
+                        },
+                        {
+                          id: "refunded",
+                          label: "Refunded",
+                          count: normalizedTxns.filter(
+                            (t) => t.status === "refunded" || t.category === "refund",
+                          ).length,
+                        },
+                        {
+                          id: "failed",
+                          label: "Failed",
+                          count: normalizedTxns.filter((t) => t.status === "failed").length,
+                        },
+                      ] as const
+                    ).map((filterTab) => {
                       const isActive = txnFilter === filterTab.id;
-
+                      const isMutedZero = !isActive && filterTab.count === 0;
                       return (
                         <button
                           key={filterTab.id}
-
                           type="button"
-
-                          onClick={() =>
-                            setTxnFilter(
-                              filterTab.id as "all" | "paid" | "pending" | "failed" | "refunded",
-                            )
-                          }
-
+                          onClick={() => setTxnFilter(filterTab.id)}
                           style={{
                             background: isActive
-                              ? "var(--theme-color-900)"
-                              : "var(--theme-color-50)",
-
-                            color: isActive ? "#FFFFFF" : "#241A14",
-
+                              ? "var(--theme-color-900, #D35400)"
+                              : "var(--ms-bg-subtle, rgba(120, 113, 108, 0.06))",
+                            color: isActive
+                              ? "#FFFFFF"
+                              : isMutedZero
+                                ? "var(--ms-text-muted, #8C7A6A)"
+                                : "var(--ms-text-main, #241A14)",
                             border: isActive
-                              ? "1px solid var(--theme-color-900)"
-                              : "1px solid rgba(196, 154, 108, 0.3)",
-
-                            padding: "6px 14px",
-
+                              ? "1px solid var(--theme-color-900, #D35400)"
+                              : "1px solid var(--ms-border, rgba(196, 154, 108, 0.25))",
+                            padding: "6px 12px",
                             borderRadius: "999px",
-
-                            fontSize: "0.82rem",
-
+                            fontSize: "0.78rem",
                             fontWeight: 700,
-
                             cursor: "pointer",
-
                             display: "inline-flex",
-
                             alignItems: "center",
-
                             gap: "6px",
-
                             transition: "all 0.15s ease",
+                            whiteSpace: "nowrap",
                           }}
                         >
                           {filterTab.label}
-
                           <span
                             style={{
                               background: isActive
-                                ? "rgba(255, 255, 255, 0.25)"
-                                : "rgba(36, 26, 20, 0.08)",
-
-                              padding: "2px 6px",
-
+                                ? "rgba(255, 255, 255, 0.22)"
+                                : "rgba(36, 26, 20, 0.07)",
+                              padding: "1px 6px",
                               borderRadius: "999px",
-
-                              fontSize: "0.74rem",
+                              fontSize: "0.71rem",
+                              fontVariantNumeric: "tabular-nums",
                             }}
                           >
                             {filterTab.count}
@@ -3914,13 +4490,12 @@ export function StudentPanel({
                   </div>
 
                   {/* MULTI-FIELD SEARCH BAR */}
-
                   <div
                     style={{
                       position: "relative",
-                      minWidth: "260px",
+                      minWidth: "240px",
                       flex: "1 1 260px",
-                      maxWidth: "380px",
+                      maxWidth: "360px",
                     }}
                   >
                     <Search
@@ -3930,53 +4505,43 @@ export function StudentPanel({
                         left: "12px",
                         top: "50%",
                         transform: "translateY(-50%)",
-                        color: "#8C7A6A",
+                        color: "var(--ms-text-muted, #8C7A6A)",
                       }}
                     />
-
                     <input
                       type="text"
-
-                      placeholder="Search by ID, fee name, date, or amount..."
-
+                      placeholder="Search by ref, title, method, or amount..."
                       value={txnSearchQuery}
-
                       onChange={(e) => setTxnSearchQuery(e.target.value)}
-
                       style={{
                         width: "100%",
-
-                        padding: "8px 12px 8px 34px",
-
-                        background: "var(--theme-color-50)",
-
-                        border: "1px solid rgba(196, 154, 108, 0.35)",
-
+                        height: "38px",
+                        boxSizing: "border-box",
+                        padding: "0 32px 0 36px",
+                        background: "var(--ms-surface, #FFFFFF)",
+                        border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.38))",
                         borderRadius: "10px",
-
-                        color: "#241A14",
-
-                        fontSize: "0.84rem",
-
+                        color: "var(--ms-text-main, #241A14)",
+                        fontSize: "0.82rem",
                         outline: "none",
                       }}
                     />
-
                     {txnSearchQuery && (
                       <button
                         type="button"
-
                         onClick={() => setTxnSearchQuery("")}
-
+                        aria-label="Clear search"
                         style={{
                           position: "absolute",
-                          right: "10px",
+                          right: "8px",
                           top: "50%",
                           transform: "translateY(-50%)",
                           background: "none",
                           border: "none",
-                          color: "#8C7A6A",
+                          color: "var(--ms-text-muted, #8C7A6A)",
                           cursor: "pointer",
+                          display: "grid",
+                          placeItems: "center",
                         }}
                       >
                         <X size={14} />
@@ -3987,26 +4552,24 @@ export function StudentPanel({
               </div>
 
               {/* TRANSACTIONS TABLE LISTING */}
-
               <div
                 className="mobile-transactions-table"
                 style={{
-                  background: "#FFFFFF",
-                  border: "1px solid rgba(196, 154, 108, 0.3)",
+                  background: "var(--ms-surface, #FFFFFF)",
+                  border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.28))",
                   borderRadius: "16px",
                   overflow: "hidden",
+                  boxShadow: "0 1px 2px rgba(24, 18, 14, 0.04)",
                 }}
               >
                 {filteredTxns.length === 0 ? (
-                  <div style={{ padding: "48px 20px", textAlign: "center", color: "#66564A" }}>
-                    <FileText size={42} style={{ color: "#8C7A6A", marginBottom: "12px" }} />
-
-                    <h4 style={{ margin: "0 0 6px", color: "#241A14", fontSize: "1.1rem" }}>
+                  <div style={{ padding: "52px 20px", textAlign: "center", color: "var(--ms-text-muted, #66564A)" }}>
+                    <FileText size={38} style={{ color: "#8C7A6A", marginBottom: "10px", opacity: 0.7 }} />
+                    <h4 style={{ margin: "0 0 6px", color: "var(--ms-text-main, #241A14)", fontSize: "1.05rem" }}>
                       No matching transactions found
                     </h4>
-
-                    <p style={{ margin: 0, fontSize: "0.86rem" }}>
-                      Try clearing search criteria or selecting a different filter tab.
+                    <p style={{ margin: 0, fontSize: "0.84rem" }}>
+                      Try clearing your search or switching to another filter tab.
                     </p>
                   </div>
                 ) : (
@@ -4014,244 +4577,266 @@ export function StudentPanel({
                     <table
                       style={{
                         width: "100%",
-                        minWidth: "750px",
+                        minWidth: "820px",
                         borderCollapse: "collapse",
-                        fontSize: "0.88rem",
+                        fontSize: "0.85rem",
                       }}
                     >
                       <thead>
                         <tr
                           style={{
-                            background: "var(--theme-color-50)",
+                            background: "var(--ms-bg-subtle, rgba(196, 154, 108, 0.08))",
                             textAlign: "left",
-                            color: "#66564A",
-                            borderBottom: "1px solid rgba(196, 154, 108, 0.3)",
+                            color: "var(--ms-text-muted, #66564A)",
+                            borderBottom: "1px solid var(--ms-border, rgba(196, 154, 108, 0.26))",
+                            fontSize: "0.72rem",
+                            textTransform: "uppercase",
+                            letterSpacing: "0.05em",
                           }}
                         >
-                          <th style={{ padding: "14px 18px", fontWeight: 700 }}>Transaction ID</th>
-
-                          <th style={{ padding: "14px 18px", fontWeight: 700 }}>Date & Time</th>
-
-                          <th style={{ padding: "14px 18px", fontWeight: 700 }}>
-                            Description / Fee Name
+                          <th style={{ padding: "13px 16px", fontWeight: 800, whiteSpace: "nowrap" }}>
+                            Reference
                           </th>
-
-                          <th style={{ padding: "14px 18px", fontWeight: 700 }}>Type</th>
-
-                          <th style={{ padding: "14px 18px", fontWeight: 700 }}>Payment Method</th>
-
-                          <th style={{ padding: "14px 18px", fontWeight: 700 }}>Amount</th>
-
-                          <th style={{ padding: "14px 18px", fontWeight: 700 }}>Status</th>
-
-                          <th style={{ padding: "14px 18px", fontWeight: 700, textAlign: "right" }}>
+                          <th style={{ padding: "13px 16px", fontWeight: 800, whiteSpace: "nowrap" }}>
+                            Date &amp; Time
+                          </th>
+                          <th style={{ padding: "13px 16px", fontWeight: 800, whiteSpace: "nowrap" }}>
+                            Description
+                          </th>
+                          <th style={{ padding: "13px 16px", fontWeight: 800, whiteSpace: "nowrap" }}>
+                            Type
+                          </th>
+                          <th style={{ padding: "13px 16px", fontWeight: 800, whiteSpace: "nowrap" }}>
+                            Method
+                          </th>
+                          <th
+                            style={{
+                              padding: "13px 16px",
+                              fontWeight: 800,
+                              whiteSpace: "nowrap",
+                              textAlign: "right",
+                            }}
+                          >
+                            Amount
+                          </th>
+                          <th style={{ padding: "13px 16px", fontWeight: 800, whiteSpace: "nowrap" }}>
+                            Status
+                          </th>
+                          <th
+                            style={{
+                              padding: "13px 16px",
+                              fontWeight: 800,
+                              whiteSpace: "nowrap",
+                              textAlign: "right",
+                            }}
+                          >
                             Actions
                           </th>
                         </tr>
                       </thead>
 
                       <tbody>
-                        {filteredTxns.map((txn) => {
-                          const isSuccess = txn.status === "Success";
-
-                          const isPending = txn.status === "Pending";
-
-                          const isFailed = txn.status === "Failed";
-
-                          const isRefunded = txn.status === "Refunded";
+                        {filteredTxns.map((item) => {
+                          const cat = categoryMeta[item.category];
+                          const isCredit = item.category === "wallet" || item.category === "refund";
+                          const statusBadgeType =
+                            item.status === "completed"
+                              ? "paid"
+                              : item.status === "pending"
+                                ? "pending"
+                                : item.status === "failed"
+                                  ? "failed"
+                                  : "approved";
+                          const statusLabel =
+                            item.status === "completed"
+                              ? "Completed"
+                              : item.status === "pending"
+                                ? "Pending"
+                                : item.status === "failed"
+                                  ? "Failed"
+                                  : "Refunded";
 
                           return (
                             <tr
-                              key={txn.id}
-                              style={{ borderBottom: "1px solid rgba(196, 154, 108, 0.2)" }}
+                              key={item.id}
+                              className="neo-txn-row"
+                              style={{
+                                borderBottom: "1px solid var(--ms-border, rgba(196, 154, 108, 0.18))",
+                              }}
                             >
-                              {/* Transaction ID */}
-
+                              {/* Reference */}
                               <td
                                 style={{
-                                  padding: "14px 18px",
-                                  fontWeight: 800,
-                                  color: "var(--theme-color-900)",
+                                  padding: "14px 16px",
+                                  whiteSpace: "nowrap",
                                 }}
+                                title={item.id}
                               >
-                                {txn.id}
+                                <span
+                                  style={{
+                                    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                                    fontSize: "0.78rem",
+                                    fontWeight: 700,
+                                    color: "var(--theme-color-900, #D35400)",
+                                    background: "var(--theme-transparent, rgba(211, 84, 0, 0.08))",
+                                    padding: "4px 8px",
+                                    borderRadius: "6px",
+                                  }}
+                                >
+                                  {item.refDisplay}
+                                </span>
                               </td>
 
                               {/* Date & Time */}
-
-                              <td
-                                style={{
-                                  padding: "14px 18px",
-                                  color: "#66564A",
-                                  whiteSpace: "nowrap",
-                                }}
-                              >
-                                {txn.date}
-                              </td>
-
-                              {/* Description / Fee Name */}
-
-                              <td
-                                style={{ padding: "14px 18px", fontWeight: 600, color: "#241A14" }}
-                              >
-                                {txn.title}
-
-                                {txn.receiptNumber && (
+                              <td style={{ padding: "14px 16px", whiteSpace: "nowrap" }}>
+                                <div
+                                  style={{
+                                    fontWeight: 600,
+                                    color: "var(--ms-text-main, #241A14)",
+                                    fontSize: "0.82rem",
+                                  }}
+                                >
+                                  {item.dateLabel}
+                                </div>
+                                {item.timeLabel && (
                                   <div
                                     style={{
-                                      fontSize: "0.75rem",
-                                      color: "#8C7A6A",
-                                      fontWeight: 500,
-                                      marginTop: "2px",
+                                      fontSize: "0.73rem",
+                                      color: "var(--ms-text-muted, #8C7A6A)",
+                                      marginTop: "1px",
                                     }}
                                   >
-                                    Receipt #: {txn.receiptNumber}
+                                    {item.timeLabel}
                                   </div>
                                 )}
                               </td>
 
-                              {/* Type Pill */}
-
-                              <td style={{ padding: "14px 18px" }}>
-                                <span
+                              {/* Description */}
+                              <td style={{ padding: "14px 16px" }}>
+                                <div
                                   style={{
-                                    background: "var(--theme-color-50)",
-
-                                    border: "1px solid rgba(196, 154, 108, 0.3)",
-
-                                    color: "#241A14",
-
-                                    padding: "3px 10px",
-
-                                    borderRadius: "6px",
-
-                                    fontSize: "0.76rem",
-
                                     fontWeight: 700,
-
-                                    textTransform: "capitalize",
+                                    color: "var(--ms-text-main, #241A14)",
+                                    lineHeight: 1.3,
                                   }}
                                 >
-                                  {txn.type === "fee"
-                                    ? "Fee Payment"
-                                    : txn.type === "wallet"
-                                      ? "Wallet Top-up"
-                                      : txn.type === "refund"
-                                        ? "Refund"
-                                        : "Donation"}
+                                  {item.title}
+                                </div>
+                              </td>
+
+                              {/* Type Pill */}
+                              <td style={{ padding: "14px 16px", whiteSpace: "nowrap" }}>
+                                <span
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    background: cat.bg,
+                                    border: `1px solid ${cat.border}`,
+                                    color: cat.color,
+                                    padding: "3px 10px",
+                                    borderRadius: "999px",
+                                    fontSize: "0.74rem",
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  {cat.label}
                                 </span>
                               </td>
 
                               {/* Payment Method */}
-
-                              <td style={{ padding: "14px 18px", color: "#66564A" }}>
-                                {txn.method}
+                              <td
+                                style={{
+                                  padding: "14px 16px",
+                                  color: "var(--ms-text-muted, #66564A)",
+                                  fontWeight: 600,
+                                  fontSize: "0.82rem",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {item.methodLabel}
                               </td>
 
                               {/* Amount */}
-
                               <td
                                 style={{
-                                  padding: "14px 18px",
+                                  padding: "14px 16px",
                                   fontWeight: 800,
-                                  color: isRefunded ? "#047857" : "#241A14",
-                                  fontFeatureSettings: "'tnum'",
+                                  textAlign: "right",
+                                  whiteSpace: "nowrap",
+                                  color: isCredit
+                                    ? "#047857"
+                                    : "var(--ms-text-main, #241A14)",
+                                  fontVariantNumeric: "tabular-nums",
                                 }}
                               >
-                                {formatTaka(txn.amount, false)}
+                                {isCredit ? "+" : ""}
+                                {formatTaka(item.amount, false)}
                               </td>
 
                               {/* Status Badge */}
-
-                              <td style={{ padding: "14px 18px" }}>
+                              <td style={{ padding: "14px 16px", whiteSpace: "nowrap" }}>
                                 <StatusBadge
-                                  status={
-                                    isSuccess
-                                      ? "paid"
-                                      : isPending
-                                        ? "pending"
-                                        : isFailed
-                                          ? "failed"
-                                          : "approved"
-                                  }
-
-                                  customLabel={isRefunded ? "Refunded" : txn.status}
+                                  status={statusBadgeType}
+                                  customLabel={statusLabel}
                                 />
                               </td>
 
                               {/* Actions */}
-
-                              <td style={{ padding: "14px 18px", textAlign: "right" }}>
+                              <td
+                                style={{
+                                  padding: "14px 16px",
+                                  textAlign: "right",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
                                 <div
                                   style={{
                                     display: "inline-flex",
-                                    gap: "8px",
+                                    gap: "6px",
                                     alignItems: "center",
                                     justifyContent: "flex-end",
                                   }}
                                 >
                                   <button
                                     type="button"
-
-                                    onClick={() => setSelectedDetailTxn(txn)}
-
+                                    onClick={() => setSelectedDetailTxn(item.raw)}
                                     style={{
-                                      background: "var(--theme-color-50)",
-
-                                      color: "#241A14",
-
-                                      border: "1px solid rgba(196, 154, 108, 0.4)",
-
-                                      padding: "6px 12px",
-
+                                      background: "transparent",
+                                      color: "var(--ms-text-main, #241A14)",
+                                      border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.38))",
+                                      padding: "6px 11px",
                                       borderRadius: "8px",
-
-                                      fontSize: "0.8rem",
-
-                                      fontWeight: 600,
-
+                                      fontSize: "0.78rem",
+                                      fontWeight: 700,
                                       cursor: "pointer",
-
                                       display: "inline-flex",
-
                                       alignItems: "center",
-
-                                      gap: "4px",
+                                      gap: "5px",
+                                      whiteSpace: "nowrap",
                                     }}
                                   >
-                                    <Info size={14} /> Detail
+                                    <Info size={13} /> Detail
                                   </button>
 
                                   <button
                                     type="button"
-
-                                    onClick={() => onOpenReceipt(txn)}
-
+                                    onClick={() => onOpenReceipt(item.raw)}
                                     style={{
                                       background: "rgba(16, 185, 129, 0.1)",
-
                                       color: "#047857",
-
                                       border: "1px solid rgba(16, 185, 129, 0.3)",
-
-                                      padding: "6px 12px",
-
+                                      padding: "6px 11px",
                                       borderRadius: "8px",
-
-                                      fontSize: "0.8rem",
-
+                                      fontSize: "0.78rem",
                                       fontWeight: 700,
-
                                       cursor: "pointer",
-
                                       display: "inline-flex",
-
                                       alignItems: "center",
-
-                                      gap: "4px",
+                                      gap: "5px",
+                                      whiteSpace: "nowrap",
                                     }}
                                   >
-                                    Receipt 🧾
+                                    <FileText size={13} /> Receipt
                                   </button>
                                 </div>
                               </td>
@@ -4352,10 +4937,119 @@ export function StudentPanel({
               onSubmit={handlePartialSubmit}
               style={{ display: "flex", flexDirection: "column", gap: "14px" }}
             >
-              <StudentIdentityDocumentCard
-                userId={store.currentSessionUser?.id ?? ""}
-                onDocumentChange={setStudentIdentityDocument}
-              />
+              {/* Phase 47: Profile-only NID check (no upload directly inside modal) */}
+              {loadingIdentityDoc ? (
+                <div
+                  style={{
+                    padding: "12px 14px",
+                    borderRadius: 12,
+                    border: "1px solid rgba(196,154,108,0.3)",
+                    background: "var(--theme-color-50)",
+                    fontSize: "0.82rem",
+                    color: "#66564A",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
+                  <Loader2 size={15} className="animate-spin" />
+                  Checking your profile NID verification…
+                </div>
+              ) : !studentIdentityDocument ? (
+                <div
+                  role="alert"
+                  style={{
+                    padding: "16px",
+                    borderRadius: 12,
+                    border: "1.5px solid rgba(185, 28, 28, 0.35)",
+                    background: "rgba(185, 28, 28, 0.06)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ display: "flex", gap: 9, alignItems: "flex-start" }}>
+                    <AlertCircle size={18} style={{ color: "#B91C1C", flexShrink: 0, marginTop: 2 }} />
+                    <div>
+                      <strong style={{ display: "block", fontSize: "0.9rem", color: "#B91C1C" }}>
+                        Add your NID in Profile first
+                      </strong>
+                      <p style={{ margin: "3px 0 0", fontSize: "0.79rem", color: "#66564A", lineHeight: 1.5 }}>
+                        Please go to your <strong>Account &amp; Profile</strong> page and upload a
+                        clear front &amp; back PDF or photo of your NID. Gemini AI will verify your
+                        name and remember your father&apos;s and mother&apos;s names automatically.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedPartialFee(null);
+                      setPartialSubmitMsg(null);
+                      setActiveTab("account");
+                    }}
+                    style={{
+                      alignSelf: "flex-start",
+                      background: "var(--theme-color-900, #D35400)",
+                      color: "#FFFFFF",
+                      border: "none",
+                      borderRadius: 10,
+                      padding: "9px 16px",
+                      fontSize: "0.82rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                    }}
+                  >
+                    Go to Profile &amp; Add NID <ChevronRight size={15} />
+                  </button>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: "11px 14px",
+                    borderRadius: 12,
+                    border: "1px solid rgba(4, 120, 87, 0.3)",
+                    background: "rgba(4, 120, 87, 0.07)",
+                    fontSize: "0.8rem",
+                    color: "#047857",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: 8,
+                  }}
+                >
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700 }}>
+                    <CheckCircle2 size={15} />
+                    Profile NID Verified
+                    {studentIdentityDocument.nidVerifiedName
+                      ? ` · ${studentIdentityDocument.nidVerifiedName}`
+                      : ""}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedPartialFee(null);
+                      setActiveTab("account");
+                    }}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "#047857",
+                      textDecoration: "underline",
+                      fontSize: "0.75rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      padding: 0,
+                    }}
+                  >
+                    Update in Profile
+                  </button>
+                </div>
+              )}
 
               {/* Amount */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
@@ -4421,37 +5115,182 @@ export function StudentPanel({
               </div>
 
               <fieldset
-                style={{ border: "1px solid rgba(196,154,108,.4)", borderRadius: 10, padding: 12 }}
+                style={{ border: "1px solid rgba(196,154,108,.4)", borderRadius: 12, padding: 12 }}
               >
-                <legend style={{ padding: "0 5px", fontSize: ".82rem", fontWeight: 800 }}>
-                  Guardian approval method
+                <legend style={{ padding: "0 6px", fontSize: ".82rem", fontWeight: 800 }}>
+                  Select Guardian
                 </legend>
-                <div style={{ display: "grid", gap: 9, fontSize: ".82rem" }}>
-                  <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                <div style={{ display: "grid", gap: 8, fontSize: ".82rem" }}>
+                  <label
+                    style={{
+                      display: "flex",
+                      gap: 8,
+                      alignItems: "center",
+                      padding: "8px 10px",
+                      borderRadius: 9,
+                      border:
+                        guardianApprovalMode === "guardian_signature" &&
+                        guardianRelation === "father"
+                          ? "1.5px solid var(--theme-color-900)"
+                          : "1px solid rgba(196,154,108,.28)",
+                      cursor: "pointer",
+                    }}
+                  >
                     <input
                       type="radio"
                       name="guardian-approval-mode"
-                      checked={guardianApprovalMode === "guardian_signature"}
-                      onChange={() => setGuardianApprovalMode("guardian_signature")}
+                      checked={
+                        guardianApprovalMode === "guardian_signature" &&
+                        guardianRelation === "father"
+                      }
+                      onChange={() => {
+                        setGuardianApprovalMode("guardian_signature");
+                        setGuardianRelation("father");
+                        setGuardianName(studentIdentityDocument?.fatherName || "");
+                        setDocVerificationResult(null);
+                      }}
                     />
-                    <span>Verify mother’s or father’s name and signature with their NID.</span>
+                    <span>
+                      <strong>Father:</strong>{" "}
+                      {studentIdentityDocument?.fatherName || "Add NID in Profile to auto-fill"}
+                    </span>
                   </label>
-                  <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                  <label
+                    style={{
+                      display: "flex",
+                      gap: 8,
+                      alignItems: "center",
+                      padding: "8px 10px",
+                      borderRadius: 9,
+                      border:
+                        guardianApprovalMode === "guardian_signature" &&
+                        guardianRelation === "mother"
+                          ? "1.5px solid var(--theme-color-900)"
+                          : "1px solid rgba(196,154,108,.28)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      name="guardian-approval-mode"
+                      checked={
+                        guardianApprovalMode === "guardian_signature" &&
+                        guardianRelation === "mother"
+                      }
+                      onChange={() => {
+                        setGuardianApprovalMode("guardian_signature");
+                        setGuardianRelation("mother");
+                        setGuardianName(studentIdentityDocument?.motherName || "");
+                        setDocVerificationResult(null);
+                      }}
+                    />
+                    <span>
+                      <strong>Mother:</strong>{" "}
+                      {studentIdentityDocument?.motherName || "Add NID in Profile to auto-fill"}
+                    </span>
+                  </label>
+                  <label
+                    style={{
+                      display: "flex",
+                      gap: 8,
+                      alignItems: "center",
+                      padding: "8px 10px",
+                      borderRadius: 9,
+                      border:
+                        guardianApprovalMode === "admin_exception"
+                          ? "1.5px solid var(--theme-color-900)"
+                          : "1px solid rgba(196,154,108,.28)",
+                      cursor: "pointer",
+                    }}
+                  >
                     <input
                       type="radio"
                       name="guardian-approval-mode"
                       checked={guardianApprovalMode === "admin_exception"}
-                      onChange={() => setGuardianApprovalMode("admin_exception")}
+                      onChange={() => {
+                        setGuardianApprovalMode("admin_exception");
+                        setGuardianName("");
+                        setDocVerificationResult(null);
+                      }}
                     />
                     <span>
-                      Parent or guardian signature is unavailable; send a written request to Admin.
+                      <strong>Other Guardian</strong> (if parents are unavailable — Admin manual
+                      approval)
                     </span>
                   </label>
                 </div>
               </fieldset>
 
               {guardianApprovalMode === "guardian_signature" ? (
-                <>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                  <div>
+                    <label
+                      style={{
+                        fontSize: ".8rem",
+                        fontWeight: 700,
+                        display: "block",
+                        marginBottom: 5,
+                      }}
+                    >
+                      Selected {guardianRelation === "father" ? "Father" : "Mother"} Name
+                    </label>
+                    <input
+                      type="text"
+                      value={guardianName}
+                      onChange={(event) => {
+                        setGuardianName(event.target.value);
+                        setDocVerificationResult(null);
+                      }}
+                      readOnly={Boolean(
+                        guardianRelation === "father"
+                          ? studentIdentityDocument?.fatherName
+                          : studentIdentityDocument?.motherName,
+                      )}
+                      maxLength={160}
+                      placeholder="Auto-filled from your NID"
+                      style={{
+                        width: "100%",
+                        padding: "9px 12px",
+                        background: "var(--theme-color-50)",
+                        border: "1px solid rgba(196,154,108,.4)",
+                        borderRadius: 10,
+                        color: "#241A14",
+                        fontWeight: 700,
+                        boxSizing: "border-box",
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      style={{
+                        fontSize: ".8rem",
+                        fontWeight: 700,
+                        display: "block",
+                        marginBottom: 5,
+                      }}
+                    >
+                      Guardian Phone <span style={{ color: "var(--theme-color-900)" }}>*</span>
+                    </label>
+                    <input
+                      type="tel"
+                      value={guardianPhone}
+                      onChange={(event) => setGuardianPhone(event.target.value)}
+                      maxLength={40}
+                      placeholder="+880 1X-XXXXXXXX"
+                      style={{
+                        width: "100%",
+                        padding: "9px 12px",
+                        background: "var(--theme-color-50)",
+                        border: "1px solid rgba(196,154,108,.4)",
+                        borderRadius: 10,
+                        color: "#241A14",
+                        boxSizing: "border-box",
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                     <div>
                       <label
@@ -4462,14 +5301,14 @@ export function StudentPanel({
                           marginBottom: 5,
                         }}
                       >
-                        Parent to verify
+                        Other Guardian Name <span style={{ color: "#B91C1C" }}>*</span>
                       </label>
-                      <select
-                        value={guardianRelation}
-                        onChange={(event) => {
-                          setGuardianRelation(event.target.value as "mother" | "father");
-                          setDocVerificationResult(null);
-                        }}
+                      <input
+                        type="text"
+                        value={guardianName}
+                        onChange={(event) => setGuardianName(event.target.value)}
+                        maxLength={160}
+                        placeholder="Full name"
                         style={{
                           width: "100%",
                           padding: "9px 12px",
@@ -4477,11 +5316,9 @@ export function StudentPanel({
                           border: "1px solid rgba(196,154,108,.4)",
                           borderRadius: 10,
                           color: "#241A14",
+                          boxSizing: "border-box",
                         }}
-                      >
-                        <option value="mother">Mother</option>
-                        <option value="father">Father</option>
-                      </select>
+                      />
                     </div>
                     <div>
                       <label
@@ -4492,17 +5329,14 @@ export function StudentPanel({
                           marginBottom: 5,
                         }}
                       >
-                        Guardian name
+                        Guardian Phone <span style={{ color: "#B91C1C" }}>*</span>
                       </label>
                       <input
-                        type="text"
-                        value={guardianName}
-                        onChange={(event) => {
-                          setGuardianName(event.target.value);
-                          setDocVerificationResult(null);
-                        }}
-                        maxLength={160}
-                        placeholder="Name as printed on NID"
+                        type="tel"
+                        value={guardianPhone}
+                        onChange={(event) => setGuardianPhone(event.target.value)}
+                        maxLength={40}
+                        placeholder="+880 1X-XXXXXXXX"
                         style={{
                           width: "100%",
                           padding: "9px 12px",
@@ -4524,14 +5358,14 @@ export function StudentPanel({
                         marginBottom: 5,
                       }}
                     >
-                      Guardian phone
+                      Why are parents unavailable? <span style={{ color: "#B91C1C" }}>*</span>
                     </label>
-                    <input
-                      type="tel"
-                      value={guardianPhone}
-                      onChange={(event) => setGuardianPhone(event.target.value)}
-                      maxLength={40}
-                      placeholder="+880 1X-XXXXXXXX"
+                    <textarea
+                      rows={2}
+                      value={guardianExceptionReason}
+                      onChange={(event) => setGuardianExceptionReason(event.target.value)}
+                      maxLength={500}
+                      placeholder="Explain why father/mother cannot sign. Admin will review your document."
                       style={{
                         width: "100%",
                         padding: "9px 12px",
@@ -4539,40 +5373,46 @@ export function StudentPanel({
                         border: "1px solid rgba(196,154,108,.4)",
                         borderRadius: 10,
                         color: "#241A14",
+                        resize: "vertical",
                         boxSizing: "border-box",
                       }}
                     />
                   </div>
-                </>
-              ) : (
-                <div>
                   <label
                     style={{
-                      fontSize: ".8rem",
-                      fontWeight: 700,
-                      display: "block",
-                      marginBottom: 5,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      padding: "10px 12px",
+                      borderRadius: 10,
+                      border: otherGuardianDocId
+                        ? "1.5px solid rgba(4,120,87,0.45)"
+                        : "1.5px dashed rgba(196,154,108,0.55)",
+                      background: otherGuardianDocId
+                        ? "rgba(4,120,87,0.06)"
+                        : "var(--theme-color-50)",
+                      cursor: uploadingOtherDoc ? "wait" : "pointer",
+                      fontSize: "0.8rem",
                     }}
                   >
-                    Why is the signature unavailable? <span style={{ color: "#B91C1C" }}>*</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,application/pdf,.jpg,.jpeg,.png,.pdf"
+                      hidden
+                      onChange={(e) => void handleOtherGuardianDocUpload(e)}
+                    />
+                    <span style={{ color: otherGuardianDocId ? "#047857" : "#241A14", fontWeight: 700 }}>
+                      {uploadingOtherDoc
+                        ? "Uploading supporting document…"
+                        : otherGuardianDocName
+                          ? `Attached: ${otherGuardianDocName}`
+                          : "Upload Supporting Document (PDF / Image)"}
+                    </span>
+                    <span style={{ color: "#8C7A6A", fontSize: "0.72rem" }}>
+                      Sent to Admin
+                    </span>
                   </label>
-                  <textarea
-                    rows={2}
-                    value={guardianExceptionReason}
-                    onChange={(event) => setGuardianExceptionReason(event.target.value)}
-                    maxLength={500}
-                    placeholder="For example, a parent has passed away or cannot provide a signature. Admin will review this request."
-                    style={{
-                      width: "100%",
-                      padding: "9px 12px",
-                      background: "var(--theme-color-50)",
-                      border: "1px solid rgba(196,154,108,.4)",
-                      borderRadius: 10,
-                      color: "#241A14",
-                      resize: "vertical",
-                      boxSizing: "border-box",
-                    }}
-                  />
                 </div>
               )}
 
@@ -4610,72 +5450,191 @@ export function StudentPanel({
                 />
               </div>
 
-              <div>
-                <label
-                  style={{ fontSize: ".8rem", fontWeight: 700, display: "block", marginBottom: 5 }}
-                >
-                  Full payment deadline after approval
-                </label>
-                <select
-                  value={settlementDays}
-                  onChange={(event) => setSettlementDays(Number(event.target.value))}
-                  style={{
-                    width: "100%",
-                    padding: "9px 12px",
-                    background: "var(--theme-color-50)",
-                    border: "1px solid rgba(196,154,108,.4)",
-                    borderRadius: 10,
-                    color: "#241A14",
-                  }}
-                >
-                  {Array.from({ length: 17 }, (_, index) => index + 14).map((days) => (
-                    <option key={days} value={days}>
-                      {days} days
-                    </option>
-                  ))}
-                </select>
-                <span
-                  style={{ display: "block", marginTop: 4, fontSize: ".74rem", color: "#66564A" }}
-                >
-                  Choose between 14 days minimum and 30 days maximum.
-                </span>
-              </div>
+              {(() => {
+                const targetDue = new Date(Date.now() + settlementDays * 86_400_000).toLocaleDateString(
+                  "en-US",
+                  { month: "short", day: "numeric", year: "numeric" },
+                );
+                const clampDays = (val: number) => Math.max(14, Math.min(30, Math.round(val)));
+                return (
+                  <div
+                    style={{
+                      background: "var(--theme-color-50, #FDF9F3)",
+                      border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.35))",
+                      borderRadius: "12px",
+                      padding: "13px 14px",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "11px",
+                    }}
+                  >
+                    {/* Header Row */}
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        flexWrap: "wrap",
+                        gap: "8px",
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: "0.8rem",
+                          fontWeight: 700,
+                          color: "var(--ms-text-main, #241A14)",
+                        }}
+                      >
+                        Full payment deadline after approval
+                      </span>
+                      <span
+                        style={{
+                          fontSize: "0.72rem",
+                          fontWeight: 700,
+                          color: "var(--theme-color-900, #D35400)",
+                          background: "rgba(211, 84, 0, 0.1)",
+                          border: "1px solid rgba(211, 84, 0, 0.22)",
+                          padding: "3px 10px",
+                          borderRadius: "999px",
+                          fontVariantNumeric: "tabular-nums",
+                        }}
+                      >
+                        {settlementDays} days · Due {targetDue}
+                      </span>
+                    </div>
+
+                    {/* 4 Quick Preset Pills */}
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(4, 1fr)",
+                        gap: "8px",
+                      }}
+                    >
+                      {[14, 21, 25, 30].map((preset) => {
+                        const active = settlementDays === preset;
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setSettlementDays(preset)}
+                            style={{
+                              padding: "8px 6px",
+                              borderRadius: "9px",
+                              fontSize: "0.78rem",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                              border: active
+                                ? "1.5px solid var(--theme-color-900, #D35400)"
+                                : "1px solid var(--ms-border, rgba(196, 154, 108, 0.35))",
+                              background: active
+                                ? "var(--theme-color-900, #D35400)"
+                                : "var(--ms-surface, #FFFFFF)",
+                              color: active ? "#FFFFFF" : "var(--ms-text-main, #241A14)",
+                              fontVariantNumeric: "tabular-nums",
+                              transition: "all 0.15s ease",
+                            }}
+                          >
+                            {preset}d
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Precision Slider + Stepper Buttons */}
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                      <button
+                        type="button"
+                        aria-label="Decrease deadline days"
+                        onClick={() => setSettlementDays(clampDays(settlementDays - 1))}
+                        disabled={settlementDays <= 14}
+                        style={{
+                          width: "28px",
+                          height: "28px",
+                          borderRadius: "8px",
+                          border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.4))",
+                          background: "var(--ms-surface, #FFFFFF)",
+                          color: "var(--ms-text-main, #241A14)",
+                          fontWeight: 800,
+                          fontSize: "0.95rem",
+                          lineHeight: 1,
+                          cursor: settlementDays <= 14 ? "not-allowed" : "pointer",
+                          opacity: settlementDays <= 14 ? 0.45 : 1,
+                          display: "grid",
+                          placeItems: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        −
+                      </button>
+                      <input
+                        type="range"
+                        aria-label="Full payment deadline in days"
+                        min={14}
+                        max={30}
+                        step={1}
+                        value={settlementDays}
+                        onChange={(event) => setSettlementDays(clampDays(Number(event.target.value)))}
+                        style={{
+                          flex: 1,
+                          accentColor: "var(--theme-color-900, #D35400)",
+                          cursor: "pointer",
+                        }}
+                      />
+                      <button
+                        type="button"
+                        aria-label="Increase deadline days"
+                        onClick={() => setSettlementDays(clampDays(settlementDays + 1))}
+                        disabled={settlementDays >= 30}
+                        style={{
+                          width: "28px",
+                          height: "28px",
+                          borderRadius: "8px",
+                          border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.4))",
+                          background: "var(--ms-surface, #FFFFFF)",
+                          color: "var(--ms-text-main, #241A14)",
+                          fontWeight: 800,
+                          fontSize: "0.95rem",
+                          lineHeight: 1,
+                          cursor: settlementDays >= 30 ? "not-allowed" : "pointer",
+                          opacity: settlementDays >= 30 ? 0.45 : 1,
+                          display: "grid",
+                          placeItems: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        +
+                      </button>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        fontSize: "0.7rem",
+                        color: "var(--ms-text-muted, #8C7A6A)",
+                      }}
+                    >
+                      <span>14 days min</span>
+                      <span>Exact due date adjusts automatically</span>
+                      <span>30 days max</span>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {guardianApprovalMode === "guardian_signature" ? (
-                showDocumentVerifier && partialDraftId ? (
+                studentIdentityDocument ? (
                   <DocumentUploadVerifier
                     key={`${guardianRelation}:${guardianName}`}
                     partialAppId={partialDraftId}
-                    studentIdentityDocId={studentIdentityDocument?.id ?? ""}
+                    ensureDraft={ensurePartialDraftForUpload}
+                    studentIdentityDocId={studentIdentityDocument.id}
                     guardianRelation={guardianRelation}
                     guardianName={guardianName}
                     onVerified={setDocVerificationResult}
                   />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void startGuardianDocumentVerification()}
-                    disabled={isStartingVerification || !studentIdentityDocument}
-                    style={{
-                      width: "100%",
-                      padding: "12px",
-                      border: 0,
-                      borderRadius: 10,
-                      background: studentIdentityDocument ? "#241A14" : "#EADCCB",
-                      color: studentIdentityDocument ? "#fff" : "#8C7A6A",
-                      fontWeight: 800,
-                      cursor: isStartingVerification
-                        ? "wait"
-                        : studentIdentityDocument
-                          ? "pointer"
-                          : "not-allowed",
-                    }}
-                  >
-                    {isStartingVerification
-                      ? "Starting secure verification…"
-                      : "Upload Guardian NID & Signed Application"}
-                  </button>
-                )
+                ) : null
               ) : (
                 <div
                   style={{
@@ -4706,9 +5665,9 @@ export function StudentPanel({
                   }}
                 >
                   {verificationAutoApprovalReady
-                    ? `Parent and guardian name matched (${docVerificationResult.parentNameOnStudentId || guardianRelation}); the signed application passed; signature similarity ${verificationScore.toFixed(0)}%. Eligible for automatic approval.`
+                    ? `Parent and guardian name matched (${docVerificationResult.parentNameOnStudentId || guardianRelation}); the signed application passed; signature similarity ${verificationScore.toFixed(0)}%. Eligible for automatic approval (80%+).`
                     : verificationReviewReady
-                      ? `Parent and guardian name matched (${docVerificationResult.parentNameOnStudentId || guardianRelation}); the signed application passed; signature similarity ${verificationScore.toFixed(0)}%. Admin review is required below 90%.`
+                      ? `Parent and guardian name matched (${docVerificationResult.parentNameOnStudentId || guardianRelation}); the signed application passed; signature similarity ${verificationScore.toFixed(0)}%. Admin review is required below 80%.`
                       : !docVerificationResult.guardianRelationMatched
                         ? "The guardian name did not match the selected parent on your identity document. Correct the documents or use the Admin review option."
                         : !docVerificationResult.guardianNameMatched
@@ -4735,7 +5694,6 @@ export function StudentPanel({
                     setPartialSubmitMsg(null);
                     setDocVerificationResult(null);
                     setPartialDraftId("");
-                    setShowDocumentVerifier(false);
                   }}
                   style={{
                     background: "var(--theme-color-50)",
@@ -4915,11 +5873,16 @@ export function StudentPanel({
         />
       )}
 
-      {/* FEE PAYMENT MODAL — Phase 3: SSLCommerz & Direct Wallet */}
+      {/* FEE PAYMENT MODAL — Phase 46: Direct Wallet & Online Gateway */}
       {selectedPayFee && (
         <FeePaymentModal
           fee={selectedPayFee}
           institutionId={store.currentSessionUser?.institutionId ?? store.selectedInstitution.name}
+          availableBalance={displayBalances.availableBalance}
+          onTopUpRequested={() => {
+            setSelectedPayFee(null);
+            setShowTopUpModal(true);
+          }}
           onClose={() => setSelectedPayFee(null)}
         />
       )}

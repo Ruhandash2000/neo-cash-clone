@@ -3,6 +3,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { extractPaymentReturnIds, flattenPaymentPayload } from "./lib/moneybag-callbacks";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -45,18 +46,57 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+async function readPaymentCallbackBody(request: Request): Promise<Record<string, string>> {
+  const contentType = request.headers.get("content-type")?.toLowerCase() ?? "";
+  if (contentType.includes("application/json")) {
+    try {
+      return flattenPaymentPayload(await request.json());
+    } catch {
+      // An unreadable callback body remains untrusted and cannot settle a payment.
+      return {};
+    }
+  }
+  const body: Record<string, string> = {};
+  try {
+    const formData = await request.formData();
+    formData.forEach((value, key) => {
+      body[key] = value.toString();
+    });
+  } catch {
+    // Leave an unsupported or malformed callback body empty.
+  }
+  return body;
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const url = new URL(request.url);
-      if (request.method === "POST" && url.pathname.startsWith("/api/payment/")) {
-        const formData = await request.formData();
-        const body: Record<string, string> = {};
-        formData.forEach((value, key) => {
-          body[key] = value.toString();
-        });
+      if (
+        (request.method === "POST" || request.method === "GET") &&
+        url.pathname.startsWith("/api/payment/")
+      ) {
+        const body = request.method === "POST" ? await readPaymentCallbackBody(request) : {};
 
         if (url.pathname === "/api/payment/ipn") {
+          const { orderId, transactionId } = extractPaymentReturnIds(body, url);
+          if (orderId.startsWith("MB_")) {
+            if (!transactionId) {
+              console.warn("[Moneybag] Callback missing transaction_id", {
+                path: url.pathname,
+                method: request.method,
+                bodyKeys: Object.keys(body),
+                queryKeys: Array.from(url.searchParams.keys()),
+              });
+            }
+            const { handleMoneybagIpn } = await import("./lib/moneybag-ipn.server");
+            const result = await handleMoneybagIpn(orderId, transactionId);
+            return new Response(result.body, {
+              status: result.status,
+              headers: { "content-type": "text/plain; charset=utf-8" },
+            });
+          }
+
           const { handleIPNValidation } = await import("./lib/sslcommerz-ipn.server");
           const result = await handleIPNValidation(body);
           if (result.settled) {
@@ -67,66 +107,53 @@ export default {
         }
 
         if (url.pathname === "/api/payment/success") {
-          const { handleIPNValidation } = await import("./lib/sslcommerz-ipn.server");
-          await handleIPNValidation(body).catch((err) => {
-            console.error("[Payment Success] Settlement error:", err);
-          });
-          const tranId = body["tran_id"] ?? "";
-          const purpose =
-            body["value_c"] || (tranId.startsWith("WLT") ? "wallet_topup" : "fee_payment");
-          const amount = body["currency_amount"] || body["amount"] || "";
-          const feeId = body["value_d"] ?? "";
-
-          const redirectParams = new URLSearchParams({
-            payment: "success",
-            tran_id: tranId,
-            purpose,
-          });
-          if (amount) redirectParams.set("amount", amount);
-          if (feeId) redirectParams.set("fee_id", feeId);
+          const { orderId, transactionId } = extractPaymentReturnIds(body, url);
+          if (orderId.startsWith("MB_")) {
+            if (transactionId) {
+              const { handleMoneybagValidation } = await import("./lib/moneybag-checkout.server");
+              await handleMoneybagValidation(orderId, transactionId).catch(() => {
+                console.error("[Moneybag] Success callback verification failed.");
+                return null;
+              });
+            } else {
+              console.warn("[Moneybag] Callback missing transaction_id", {
+                path: url.pathname,
+                method: request.method,
+                bodyKeys: Object.keys(body),
+                queryKeys: Array.from(url.searchParams.keys()),
+              });
+            }
+          } else {
+            const { handleIPNValidation } = await import("./lib/sslcommerz-ipn.server");
+            await handleIPNValidation(body).catch(() => null);
+          }
+          const redirectParams = new URLSearchParams({ payment: "success" });
+          if (orderId) redirectParams.set("tran_id", orderId);
+          if (transactionId) redirectParams.set("transaction_id", transactionId);
 
           return Response.redirect(`${url.origin}/dashboard?${redirectParams.toString()}`, 303);
         }
 
         if (url.pathname === "/api/payment/fail") {
-          const { supabaseAdmin } = await import("./integrations/supabase/client.server");
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const db = supabaseAdmin as any;
-          const tranId = body["tran_id"] ?? "";
-          if (tranId) {
-            await db
-              .from("sslcommerz_sessions")
-              .update({
-                status: "failed",
-                ipn_raw: body,
-                ipn_received_at: new Date().toISOString(),
-              })
-              .eq("tran_id", tranId)
-              .catch(() => null);
+          const { orderId } = extractPaymentReturnIds(body, url);
+          if (!orderId.startsWith("MB_")) {
+            const { handleIPNValidation } = await import("./lib/sslcommerz-ipn.server");
+            await handleIPNValidation(body);
           }
-          return Response.redirect(`${url.origin}/dashboard?payment=failed&tran_id=${tranId}`, 303);
+          const returnParams = new URLSearchParams({ payment: "failed" });
+          if (orderId) returnParams.set("tran_id", orderId);
+          return Response.redirect(`${url.origin}/dashboard?${returnParams.toString()}`, 303);
         }
 
         if (url.pathname === "/api/payment/cancel") {
-          const { supabaseAdmin } = await import("./integrations/supabase/client.server");
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const db = supabaseAdmin as any;
-          const tranId = body["tran_id"] ?? "";
-          if (tranId) {
-            await db
-              .from("sslcommerz_sessions")
-              .update({
-                status: "cancelled",
-                ipn_raw: body,
-                ipn_received_at: new Date().toISOString(),
-              })
-              .eq("tran_id", tranId)
-              .catch(() => null);
+          const { orderId } = extractPaymentReturnIds(body, url);
+          if (!orderId.startsWith("MB_")) {
+            const { handleIPNValidation } = await import("./lib/sslcommerz-ipn.server");
+            await handleIPNValidation(body);
           }
-          return Response.redirect(
-            `${url.origin}/dashboard?payment=cancelled&tran_id=${tranId}`,
-            303,
-          );
+          const returnParams = new URLSearchParams({ payment: "cancelled" });
+          if (orderId) returnParams.set("tran_id", orderId);
+          return Response.redirect(`${url.origin}/dashboard?${returnParams.toString()}`, 303);
         }
       }
 

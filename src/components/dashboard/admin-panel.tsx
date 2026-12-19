@@ -76,7 +76,8 @@ import {
 import { AdminAnalyticsDashboard } from "@/components/dashboard/admin-analytics-dashboard";
 import { NotionSyncModal } from "@/components/integrations/notion-sync-modal";
 import { AcademicOperationsPanel } from "@/components/dashboard/academic-operations-panel";
-import { showsAdminAcademicOperations } from "@/lib/dashboard-navigation";
+import { AdminReviewPanel } from "@/components/dashboard/admin-review-panel";
+import { showsAdminAcademicOperations, showsAdminReviewPanel } from "@/lib/dashboard-navigation";
 import {
   getPartialApplicationDocumentLinks,
   type PartialApplicationDocumentLink,
@@ -222,6 +223,7 @@ export function AdminPanel({
   const [appFilterTab, setAppFilterTab] = useState<
     "all" | "pending" | "under_review" | "forwarded" | "approved" | "rejected" | "changes"
   >("all");
+  const [appSearchQuery, setAppSearchQuery] = useState("");
 
   // Phase 15 — Student Excel/CSV Import & AI Processor State
   const [importFileName, setImportFileName] = useState<string | null>("fall_2026_cse_freshers.csv");
@@ -2485,6 +2487,15 @@ export function AdminPanel({
       </div>
     );
   };
+
+  if (showsAdminReviewPanel(activeTab)) {
+    return (
+      <AdminReviewPanel
+        institutionId={store.currentSessionUser?.institutionId || ""}
+        onOpenPartialApplications={() => setActiveTab("applications")}
+      />
+    );
+  }
 
   if (showsAdminAcademicOperations(activeTab)) {
     return (
@@ -7164,449 +7175,811 @@ export function AdminPanel({
       )}
 
       {/* 10. PHASE 16 — ADMIN PARTIAL PAYMENT REVIEW QUEUE */}
-      {activeTab === "applications" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-          {/* HEADER BAR */}
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "flex-start",
-              flexWrap: "wrap",
-              gap: "12px",
-            }}
-          >
-            <div>
-              <h2 style={{ margin: 0, fontSize: "1.35rem", fontWeight: 800, color: "#241A14" }}>
-                Admin Partial Payment Review Queue
-              </h2>
-              <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "#66564A" }}>
-                Review student hardship applications, guardian documents, signature verification,
-                and forward approved requests to Head for final sign-off.
-              </p>
-            </div>
+      {activeTab === "applications" &&
+        (() => {
+          const pendingAdminCount = partialApplications.filter(
+            (a) => a.status === "pending_admin" || a.status === "submitted",
+          ).length;
+          const underReviewCount = partialApplications.filter(
+            (a) => a.status === "pending_admin",
+          ).length;
+          const forwardedCount = partialApplications.filter(
+            (a) => a.status === "forwarded_head",
+          ).length;
+          const approvedCount = partialApplications.filter(
+            (a) => a.status === "approved_head" || a.status === "paid",
+          ).length;
+          const rejectedCount = partialApplications.filter(
+            (a) => a.status === "rejected_admin" || a.status === "rejected_head",
+          ).length;
+          const changesCount = partialApplications.filter(
+            (a) => a.status === "changes_requested",
+          ).length;
 
-            <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-              <span
+          const filteredApps = partialApplications.filter((a) => {
+            if (appFilterTab === "pending") {
+              if (a.status !== "pending_admin" && a.status !== "submitted") return false;
+            } else if (appFilterTab === "under_review") {
+              if (a.status !== "pending_admin") return false;
+            } else if (appFilterTab === "forwarded") {
+              if (a.status !== "forwarded_head") return false;
+            } else if (appFilterTab === "approved") {
+              if (a.status !== "approved_head" && a.status !== "paid") return false;
+            } else if (appFilterTab === "rejected") {
+              if (a.status !== "rejected_admin" && a.status !== "rejected_head") return false;
+            } else if (appFilterTab === "changes") {
+              if (a.status !== "changes_requested") return false;
+            }
+
+            if (appSearchQuery.trim()) {
+              const q = appSearchQuery.trim().toLowerCase();
+              const hay = `${a.studentName} ${a.studentId} ${a.feeTitle} ${a.status}`.toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          });
+
+          const surfaceCard: React.CSSProperties = {
+            background: "var(--ms-surface, #FFFFFF)",
+            border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.28))",
+            borderRadius: "16px",
+            boxShadow: "0 1px 2px rgba(24, 18, 14, 0.04)",
+          };
+
+          const kpiCard: React.CSSProperties = {
+            ...surfaceCard,
+            padding: "18px 20px",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            gap: "10px",
+          };
+
+          const formatAppStatus = (status: string) => {
+            if (status === "forwarded_head") return "Awaiting Head";
+            if (status === "approved_head" || status === "paid") return "Approved";
+            if (status === "pending_admin") return "Pending Admin";
+            if (status === "submitted") return "Submitted";
+            if (status === "changes_requested") return "Changes Required";
+            if (status.includes("rejected")) return "Rejected";
+            return status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+          };
+
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+              <style>{`
+                .neo-partial-row { transition: background 120ms ease; }
+                .neo-partial-row:hover { background: rgba(211, 84, 0, 0.03); }
+              `}</style>
+
+              {/* EXECUTIVE HEADER CARD */}
+              <div
                 style={{
-                  fontSize: "0.82rem",
-                  background: "var(--theme-color-50)",
-                  border: "1px solid rgba(196, 154, 108, 0.4)",
-                  padding: "6px 14px",
-                  borderRadius: "8px",
-                  fontWeight: 700,
-                  color: "var(--theme-color-900)",
+                  ...surfaceCard,
+                  padding: "20px 22px",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "14px",
                 }}
               >
-                Pending Admin Review:{" "}
-                <strong style={{ color: "#BE123C" }}>
-                  {
-                    partialApplications.filter(
-                      (a) => a.status === "pending_admin" || a.status === "submitted",
-                    ).length
-                  }
-                </strong>
-              </span>
-            </div>
-          </div>
-
-          {/* METRIC CARDS SUMMARY */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-              gap: "14px",
-            }}
-          >
-            <div
-              style={{
-                background: "#FFFFFF",
-                border: "1.5px solid rgba(196, 154, 108, 0.35)",
-                borderRadius: "14px",
-                padding: "16px",
-              }}
-            >
-              <span
-                style={{ fontSize: "0.78rem", fontWeight: 700, color: "#66564A", display: "block" }}
-              >
-                Total Submitted
-              </span>
-              <strong style={{ fontSize: "1.4rem", fontWeight: 800, color: "#241A14" }}>
-                {partialApplications.length} Requests
-              </strong>
-              <p style={{ margin: "4px 0 0", fontSize: "0.76rem", color: "#8C7A6A" }}>
-                Institutional Hardship Queue
-              </p>
-            </div>
-
-            <div
-              style={{
-                background: "#FFFFFF",
-                border: "1.5px solid rgba(217, 119, 6, 0.35)",
-                borderRadius: "14px",
-                padding: "16px",
-              }}
-            >
-              <span
-                style={{ fontSize: "0.78rem", fontWeight: 700, color: "#D97706", display: "block" }}
-              >
-                Pending Admin
-              </span>
-              <strong style={{ fontSize: "1.4rem", fontWeight: 800, color: "#D97706" }}>
-                {
-                  partialApplications.filter(
-                    (a) => a.status === "pending_admin" || a.status === "submitted",
-                  ).length
-                }
-              </strong>
-              <p style={{ margin: "4px 0 0", fontSize: "0.76rem", color: "#8C7A6A" }}>
-                Awaiting Admin Evaluation
-              </p>
-            </div>
-
-            <div
-              style={{
-                background: "#FFFFFF",
-                border: "1.5px solid rgba(124, 58, 237, 0.35)",
-                borderRadius: "14px",
-                padding: "16px",
-              }}
-            >
-              <span
-                style={{ fontSize: "0.78rem", fontWeight: 700, color: "#7C3AED", display: "block" }}
-              >
-                Forwarded to Head
-              </span>
-              <strong style={{ fontSize: "1.4rem", fontWeight: 800, color: "#7C3AED" }}>
-                {partialApplications.filter((a) => a.status === "forwarded_head").length}
-              </strong>
-              <p style={{ margin: "4px 0 0", fontSize: "0.76rem", color: "#7C3AED" }}>
-                Awaiting Head Approval
-              </p>
-            </div>
-
-            <div
-              style={{
-                background: "#FFFFFF",
-                border: "1.5px solid rgba(4, 120, 87, 0.35)",
-                borderRadius: "14px",
-                padding: "16px",
-              }}
-            >
-              <span
-                style={{ fontSize: "0.78rem", fontWeight: 700, color: "#047857", display: "block" }}
-              >
-                Approved / Unlocked
-              </span>
-              <strong style={{ fontSize: "1.4rem", fontWeight: 800, color: "#047857" }}>
-                {
-                  partialApplications.filter(
-                    (a) => a.status === "approved_head" || a.status === "paid",
-                  ).length
-                }
-              </strong>
-              <p style={{ margin: "4px 0 0", fontSize: "0.76rem", color: "#047857" }}>
-                Instalment Unlocked
-              </p>
-            </div>
-          </div>
-
-          {/* QUEUE FILTER TABS */}
-          <div
-            style={{
-              background: "var(--theme-color-50)",
-              border: "1px solid rgba(196, 154, 108, 0.3)",
-              borderRadius: "12px",
-              padding: "6px",
-              display: "flex",
-              gap: "6px",
-              overflowX: "auto",
-            }}
-          >
-            {[
-              { id: "all", label: "All Requests" },
-              { id: "pending", label: "Pending Admin" },
-              { id: "under_review", label: "Under Review" },
-              { id: "forwarded", label: "Awaiting Head Approval" },
-              { id: "approved", label: "Approved" },
-              { id: "rejected", label: "Rejected" },
-              { id: "changes", label: "Changes Required" },
-            ].map((tab) => {
-              const isActive = appFilterTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() =>
-                    setAppFilterTab(
-                      tab.id as "pending" | "forwarded" | "approved" | "rejected" | "changes",
-                    )
-                  }
-                  style={{
-                    padding: "8px 14px",
-                    background: isActive ? "#FFFFFF" : "transparent",
-                    border: isActive ? "1px solid rgba(196, 154, 108, 0.4)" : "none",
-                    borderRadius: "8px",
-                    color: isActive ? "var(--theme-color-900)" : "#66564A",
-                    fontWeight: isActive ? 800 : 600,
-                    fontSize: "0.82rem",
-                    cursor: "pointer",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* APPLICATIONS LIST TABLE */}
-          <div
-            className="mobile-partial-applications"
-            style={{
-              background: "#FFFFFF",
-              border: "1.5px solid rgba(196, 154, 108, 0.35)",
-              borderRadius: "16px",
-              padding: "20px",
-              display: "flex",
-              flexDirection: "column",
-              gap: "16px",
-            }}
-          >
-            <div
-              style={{
-                overflowX: "auto",
-                border: "1px solid rgba(196, 154, 108, 0.3)",
-                borderRadius: "12px",
-              }}
-            >
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.86rem" }}>
-                <thead>
-                  <tr
+                <div style={{ display: "flex", alignItems: "center", gap: "14px", minWidth: 0 }}>
+                  <div
                     style={{
-                      background: "var(--theme-color-50)",
-                      textAlign: "left",
-                      color: "#66564A",
-                      borderBottom: "1px solid rgba(196, 154, 108, 0.3)",
+                      width: 46,
+                      height: 46,
+                      flexShrink: 0,
+                      borderRadius: 13,
+                      display: "grid",
+                      placeItems: "center",
+                      background: "var(--theme-transparent, rgba(211, 84, 0, 0.1))",
+                      color: "var(--theme-color-900, #D35400)",
+                      border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.28))",
                     }}
                   >
-                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>Student</th>
-                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>Fee Title</th>
-                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>Total Fee</th>
-                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>Requested Amount</th>
-                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>Submitted Date</th>
-                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>AI Match Score</th>
-                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>Current Status</th>
-                    <th style={{ padding: "12px 14px", fontWeight: 700, textAlign: "right" }}>
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {partialApplications.filter((a) => {
-                    if (appFilterTab === "pending")
-                      return a.status === "pending_admin" || a.status === "submitted";
-                    if (appFilterTab === "under_review") return a.status === "pending_admin";
-                    if (appFilterTab === "forwarded") return a.status === "forwarded_head";
-                    if (appFilterTab === "approved")
-                      return a.status === "approved_head" || a.status === "paid";
-                    if (appFilterTab === "rejected")
-                      return a.status === "rejected_admin" || a.status === "rejected_head";
-                    if (appFilterTab === "changes") return a.status === "changes_requested";
-                    return true;
-                  }).length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={8}
-                        style={{ padding: "28px", textAlign: "center", color: "#8C7A6A" }}
+                    <FileText size={22} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <h2
+                      style={{
+                        margin: 0,
+                        fontSize: "1.35rem",
+                        fontWeight: 800,
+                        color: "var(--ms-text-main, #241A14)",
+                        letterSpacing: "-0.02em",
+                        lineHeight: 1.2,
+                      }}
+                    >
+                      Partial Payment Review Queue
+                    </h2>
+                    <p
+                      style={{
+                        margin: "4px 0 0",
+                        fontSize: "0.84rem",
+                        color: "var(--ms-text-muted, #66564A)",
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      Review student hardship applications, guardian NID &amp; signature verification,
+                      and forward escalated cases to Head for final sign-off.
+                    </p>
+                  </div>
+                </div>
+
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "7px",
+                    padding: "7px 14px",
+                    borderRadius: "999px",
+                    fontSize: "0.8rem",
+                    fontWeight: 700,
+                    whiteSpace: "nowrap",
+                    background:
+                      pendingAdminCount > 0
+                        ? "rgba(217, 119, 6, 0.12)"
+                        : "rgba(16, 185, 129, 0.1)",
+                    color: pendingAdminCount > 0 ? "#B45309" : "#047857",
+                    border: `1px solid ${
+                      pendingAdminCount > 0
+                        ? "rgba(217, 119, 6, 0.32)"
+                        : "rgba(16, 185, 129, 0.28)"
+                    }`,
+                  }}
+                >
+                  <Clock size={14} />
+                  {pendingAdminCount > 0
+                    ? `${pendingAdminCount} Pending Admin Review`
+                    : "Queue Clear · 0 Pending"}
+                </span>
+              </div>
+
+              {/* EXECUTIVE 4-CARD KPI STRIP */}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                  gap: "14px",
+                }}
+              >
+                <div style={kpiCard}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 800,
+                        letterSpacing: "0.06em",
+                        textTransform: "uppercase",
+                        color: "var(--ms-text-muted, #66564A)",
+                      }}
+                    >
+                      Total Submitted
+                    </span>
+                    <span
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 9,
+                        display: "grid",
+                        placeItems: "center",
+                        background: "rgba(37, 99, 235, 0.1)",
+                        color: "#1D4ED8",
+                      }}
+                    >
+                      <FileText size={16} />
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "1.65rem",
+                      fontWeight: 800,
+                      color: "var(--ms-text-main, #241A14)",
+                      fontVariantNumeric: "tabular-nums",
+                      lineHeight: 1.1,
+                    }}
+                  >
+                    {partialApplications.length}
+                  </div>
+                  <span style={{ fontSize: "0.76rem", color: "var(--ms-text-muted, #66564A)" }}>
+                    Institutional hardship queue
+                  </span>
+                </div>
+
+                <div style={kpiCard}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 800,
+                        letterSpacing: "0.06em",
+                        textTransform: "uppercase",
+                        color: "var(--ms-text-muted, #66564A)",
+                      }}
+                    >
+                      Pending Admin
+                    </span>
+                    <span
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 9,
+                        display: "grid",
+                        placeItems: "center",
+                        background: "rgba(217, 119, 6, 0.12)",
+                        color: "#B45309",
+                      }}
+                    >
+                      <Clock size={16} />
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "1.65rem",
+                      fontWeight: 800,
+                      color: pendingAdminCount > 0 ? "#B45309" : "var(--ms-text-main, #241A14)",
+                      fontVariantNumeric: "tabular-nums",
+                      lineHeight: 1.1,
+                    }}
+                  >
+                    {pendingAdminCount}
+                  </div>
+                  <span style={{ fontSize: "0.76rem", color: "var(--ms-text-muted, #66564A)" }}>
+                    Awaiting admin evaluation
+                  </span>
+                </div>
+
+                <div style={kpiCard}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 800,
+                        letterSpacing: "0.06em",
+                        textTransform: "uppercase",
+                        color: "var(--ms-text-muted, #66564A)",
+                      }}
+                    >
+                      Forwarded to Head
+                    </span>
+                    <span
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 9,
+                        display: "grid",
+                        placeItems: "center",
+                        background: "rgba(124, 58, 237, 0.1)",
+                        color: "#6D28D9",
+                      }}
+                    >
+                      <Send size={15} />
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "1.65rem",
+                      fontWeight: 800,
+                      color: forwardedCount > 0 ? "#6D28D9" : "var(--ms-text-main, #241A14)",
+                      fontVariantNumeric: "tabular-nums",
+                      lineHeight: 1.1,
+                    }}
+                  >
+                    {forwardedCount}
+                  </div>
+                  <span style={{ fontSize: "0.76rem", color: "var(--ms-text-muted, #66564A)" }}>
+                    Awaiting final Head approval
+                  </span>
+                </div>
+
+                <div style={kpiCard}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 800,
+                        letterSpacing: "0.06em",
+                        textTransform: "uppercase",
+                        color: "var(--ms-text-muted, #66564A)",
+                      }}
+                    >
+                      Approved / Unlocked
+                    </span>
+                    <span
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 9,
+                        display: "grid",
+                        placeItems: "center",
+                        background: "rgba(16, 185, 129, 0.12)",
+                        color: "#047857",
+                      }}
+                    >
+                      <CheckSquare size={16} />
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "1.65rem",
+                      fontWeight: 800,
+                      color: approvedCount > 0 ? "#047857" : "var(--ms-text-main, #241A14)",
+                      fontVariantNumeric: "tabular-nums",
+                      lineHeight: 1.1,
+                    }}
+                  >
+                    {approvedCount}
+                  </div>
+                  <span style={{ fontSize: "0.76rem", color: "var(--ms-text-muted, #66564A)" }}>
+                    Installment plans unlocked
+                  </span>
+                </div>
+              </div>
+
+              {/* FILTER PILLS & SEARCH TOOLBAR */}
+              <div
+                style={{
+                  ...surfaceCard,
+                  padding: "14px 18px",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "12px",
+                }}
+              >
+                <div style={{ display: "flex", gap: "7px", flexWrap: "wrap", alignItems: "center" }}>
+                  {(
+                    [
+                      { id: "all", label: "All Requests", count: partialApplications.length },
+                      { id: "pending", label: "Pending Admin", count: pendingAdminCount },
+                      { id: "under_review", label: "Under Review", count: underReviewCount },
+                      { id: "forwarded", label: "Awaiting Head", count: forwardedCount },
+                      { id: "approved", label: "Approved", count: approvedCount },
+                      { id: "rejected", label: "Rejected", count: rejectedCount },
+                      { id: "changes", label: "Changes Required", count: changesCount },
+                    ] as const
+                  ).map((tab) => {
+                    const isActive = appFilterTab === tab.id;
+                    const isMutedZero = !isActive && tab.count === 0;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setAppFilterTab(tab.id)}
+                        style={{
+                          padding: "6px 12px",
+                          background: isActive
+                            ? "var(--theme-color-900, #D35400)"
+                            : "var(--ms-bg-subtle, rgba(120, 113, 108, 0.06))",
+                          border: isActive
+                            ? "1px solid var(--theme-color-900, #D35400)"
+                            : "1px solid var(--ms-border, rgba(196, 154, 108, 0.25))",
+                          borderRadius: "999px",
+                          color: isActive
+                            ? "#FFFFFF"
+                            : isMutedZero
+                              ? "var(--ms-text-muted, #8C7A6A)"
+                              : "var(--ms-text-main, #241A14)",
+                          fontWeight: 700,
+                          fontSize: "0.78rem",
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          transition: "all 140ms ease",
+                        }}
                       >
-                        No partial payment requests match the selected queue filter tab.
-                      </td>
-                    </tr>
-                  ) : (
-                    partialApplications
-                      .filter((a) => {
-                        if (appFilterTab === "pending")
-                          return a.status === "pending_admin" || a.status === "submitted";
-                        if (appFilterTab === "under_review") return a.status === "pending_admin";
-                        if (appFilterTab === "forwarded") return a.status === "forwarded_head";
-                        if (appFilterTab === "approved")
-                          return a.status === "approved_head" || a.status === "paid";
-                        if (appFilterTab === "rejected")
-                          return a.status === "rejected_admin" || a.status === "rejected_head";
-                        if (appFilterTab === "changes") return a.status === "changes_requested";
-                        return true;
-                      })
-                      .map((app) => (
-                        <tr
-                          key={app.id}
-                          style={{ borderTop: "1px solid rgba(196, 154, 108, 0.2)" }}
+                        {tab.label}
+                        <span
+                          style={{
+                            padding: "1px 6px",
+                            borderRadius: "999px",
+                            fontSize: "0.7rem",
+                            fontVariantNumeric: "tabular-nums",
+                            background: isActive
+                              ? "rgba(255, 255, 255, 0.22)"
+                              : "rgba(36, 26, 20, 0.07)",
+                          }}
                         >
-                          {/* 1. STUDENT */}
-                          <td style={{ padding: "12px 14px" }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                              <div
+                          {tab.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div
+                  style={{
+                    position: "relative",
+                    minWidth: "220px",
+                    flex: "1 1 240px",
+                    maxWidth: "320px",
+                  }}
+                >
+                  <Search
+                    size={15}
+                    style={{
+                      position: "absolute",
+                      left: "12px",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      color: "var(--ms-text-muted, #8C7A6A)",
+                    }}
+                  />
+                  <input
+                    type="text"
+                    value={appSearchQuery}
+                    onChange={(e) => setAppSearchQuery(e.target.value)}
+                    placeholder="Search student, ID, or fee..."
+                    style={{
+                      width: "100%",
+                      height: "36px",
+                      boxSizing: "border-box",
+                      padding: "0 30px 0 34px",
+                      borderRadius: "10px",
+                      border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.36))",
+                      background: "var(--ms-surface, #FFFFFF)",
+                      color: "var(--ms-text-main, #241A14)",
+                      fontSize: "0.82rem",
+                      outline: "none",
+                    }}
+                  />
+                  {appSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setAppSearchQuery("")}
+                      aria-label="Clear search"
+                      style={{
+                        position: "absolute",
+                        right: "8px",
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        border: 0,
+                        background: "transparent",
+                        color: "var(--ms-text-muted, #8C7A6A)",
+                        cursor: "pointer",
+                        display: "grid",
+                        placeItems: "center",
+                      }}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* SINGLE-BORDERED APPLICATIONS TABLE */}
+              <div
+                className="mobile-partial-applications"
+                style={{
+                  ...surfaceCard,
+                  overflow: "hidden",
+                }}
+              >
+                {filteredApps.length === 0 ? (
+                  <div
+                    style={{
+                      padding: "56px 24px",
+                      textAlign: "center",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      gap: "10px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 52,
+                        height: 52,
+                        borderRadius: "50%",
+                        display: "grid",
+                        placeItems: "center",
+                        background: "rgba(16, 185, 129, 0.1)",
+                        color: "#047857",
+                      }}
+                    >
+                      <CheckSquare size={24} />
+                    </div>
+                    <h4
+                      style={{
+                        margin: 0,
+                        fontSize: "1.02rem",
+                        fontWeight: 800,
+                        color: "var(--ms-text-main, #241A14)",
+                      }}
+                    >
+                      No partial payment requests in this view
+                    </h4>
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: "0.84rem",
+                        color: "var(--ms-text-muted, #66564A)",
+                        maxWidth: "420px",
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      {appSearchQuery
+                        ? "No applications match your search query. Try clearing the search box."
+                        : "When students submit hardship or installment requests with guardian verification, they will appear here automatically."}
+                    </p>
+                  </div>
+                ) : (
+                  <div style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
+                    <table
+                      style={{
+                        width: "100%",
+                        minWidth: "860px",
+                        borderCollapse: "collapse",
+                        fontSize: "0.85rem",
+                      }}
+                    >
+                      <thead>
+                        <tr
+                          style={{
+                            background: "var(--ms-bg-subtle, rgba(196, 154, 108, 0.08))",
+                            textAlign: "left",
+                            color: "var(--ms-text-muted, #66564A)",
+                            borderBottom: "1px solid var(--ms-border, rgba(196, 154, 108, 0.26))",
+                            fontSize: "0.72rem",
+                            textTransform: "uppercase",
+                            letterSpacing: "0.05em",
+                          }}
+                        >
+                          <th style={{ padding: "13px 16px", fontWeight: 800, whiteSpace: "nowrap" }}>
+                            Student
+                          </th>
+                          <th style={{ padding: "13px 16px", fontWeight: 800, whiteSpace: "nowrap" }}>
+                            Fee Title
+                          </th>
+                          <th
+                            style={{
+                              padding: "13px 16px",
+                              fontWeight: 800,
+                              whiteSpace: "nowrap",
+                              textAlign: "right",
+                            }}
+                          >
+                            Total Fee
+                          </th>
+                          <th
+                            style={{
+                              padding: "13px 16px",
+                              fontWeight: 800,
+                              whiteSpace: "nowrap",
+                              textAlign: "right",
+                            }}
+                          >
+                            Requested
+                          </th>
+                          <th style={{ padding: "13px 16px", fontWeight: 800, whiteSpace: "nowrap" }}>
+                            Submitted
+                          </th>
+                          <th style={{ padding: "13px 16px", fontWeight: 800, whiteSpace: "nowrap" }}>
+                            AI Match
+                          </th>
+                          <th style={{ padding: "13px 16px", fontWeight: 800, whiteSpace: "nowrap" }}>
+                            Status
+                          </th>
+                          <th
+                            style={{
+                              padding: "13px 16px",
+                              fontWeight: 800,
+                              whiteSpace: "nowrap",
+                              textAlign: "right",
+                            }}
+                          >
+                            Actions
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredApps.map((app) => {
+                          const score = Number(app.aiMatchScore ?? 0);
+                          const scoreStyle =
+                            score >= 80
+                              ? { bg: "rgba(16, 185, 129, 0.12)", color: "#047857" }
+                              : score >= 60
+                                ? { bg: "rgba(217, 119, 6, 0.12)", color: "#B45309" }
+                                : { bg: "rgba(220, 38, 38, 0.1)", color: "#B91C1C" };
+
+                          return (
+                            <tr
+                              key={app.id}
+                              className="neo-partial-row"
+                              style={{
+                                borderBottom: "1px solid var(--ms-border, rgba(196, 154, 108, 0.18))",
+                              }}
+                            >
+                              {/* 1. STUDENT */}
+                              <td style={{ padding: "14px 16px" }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                                  <div
+                                    style={{
+                                      width: "34px",
+                                      height: "34px",
+                                      borderRadius: "50%",
+                                      background: "var(--theme-transparent, rgba(211, 84, 0, 0.12))",
+                                      color: "var(--theme-color-900, #D35400)",
+                                      fontWeight: 800,
+                                      fontSize: "0.75rem",
+                                      display: "grid",
+                                      placeItems: "center",
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    {app.studentName
+                                      .split(" ")
+                                      .map((n) => n[0])
+                                      .join("")
+                                      .slice(0, 2)
+                                      .toUpperCase()}
+                                  </div>
+                                  <div>
+                                    <div
+                                      style={{
+                                        color: "var(--ms-text-main, #241A14)",
+                                        fontWeight: 700,
+                                        fontSize: "0.86rem",
+                                      }}
+                                    >
+                                      {app.studentName}
+                                    </div>
+                                    <div
+                                      style={{
+                                        fontSize: "0.74rem",
+                                        fontFamily: "ui-monospace, Menlo, monospace",
+                                        color: "var(--ms-text-muted, #8C7A6A)",
+                                      }}
+                                    >
+                                      {app.studentId}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+
+                              {/* 2. FEE */}
+                              <td
                                 style={{
-                                  width: "32px",
-                                  height: "32px",
-                                  borderRadius: "50%",
-                                  background: "var(--theme-color-50)",
-                                  border: "1px solid rgba(196, 154, 108, 0.4)",
-                                  color: "var(--theme-color-900)",
-                                  fontWeight: 800,
-                                  fontSize: "0.8rem",
-                                  display: "flex",
-                                  alignItems: "center",
-                                  justifyContent: "center",
+                                  padding: "14px 16px",
+                                  fontWeight: 700,
+                                  color: "var(--ms-text-main, #241A14)",
                                 }}
                               >
-                                {app.studentName
-                                  .split(" ")
-                                  .map((n) => n[0])
-                                  .join("")
-                                  .slice(0, 2)}
-                              </div>
-                              <div>
-                                <strong
-                                  style={{
-                                    color: "#241A14",
-                                    display: "block",
-                                    fontSize: "0.88rem",
-                                  }}
-                                >
-                                  {app.studentName}
-                                </strong>
+                                {app.feeTitle}
+                              </td>
+
+                              {/* 3. TOTAL AMOUNT */}
+                              <td
+                                style={{
+                                  padding: "14px 16px",
+                                  textAlign: "right",
+                                  fontVariantNumeric: "tabular-nums",
+                                  color: "var(--ms-text-muted, #66564A)",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {formatTaka(app.originalAmount, false)}
+                              </td>
+
+                              {/* 4. REQUESTED AMOUNT */}
+                              <td
+                                style={{
+                                  padding: "14px 16px",
+                                  textAlign: "right",
+                                  fontWeight: 800,
+                                  color: "var(--theme-color-900, #D35400)",
+                                  fontVariantNumeric: "tabular-nums",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {formatTaka(app.requestedAmount, false)}
+                              </td>
+
+                              {/* 5. SUBMITTED DATE */}
+                              <td
+                                style={{
+                                  padding: "14px 16px",
+                                  color: "var(--ms-text-muted, #66564A)",
+                                  fontSize: "0.8rem",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {app.submittedAt || "Recent"}
+                              </td>
+
+                              {/* 6. AI MATCH SCORE */}
+                              <td style={{ padding: "14px 16px", whiteSpace: "nowrap" }}>
                                 <span
                                   style={{
-                                    fontSize: "0.76rem",
-                                    fontFamily: "monospace",
-                                    color: "var(--theme-color-900)",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "4px",
+                                    background: scoreStyle.bg,
+                                    color: scoreStyle.color,
+                                    padding: "3px 9px",
+                                    borderRadius: "999px",
+                                    fontSize: "0.74rem",
+                                    fontWeight: 800,
+                                    fontVariantNumeric: "tabular-nums",
                                   }}
                                 >
-                                  {app.studentId}
+                                  <Sparkles size={11} />
+                                  {score.toFixed(0)}%
                                 </span>
-                              </div>
-                            </div>
-                          </td>
+                              </td>
 
-                          {/* 2. FEE */}
-                          <td style={{ padding: "12px 14px", fontWeight: 700, color: "#241A14" }}>
-                            {app.feeTitle}
-                          </td>
+                              {/* 7. STATUS */}
+                              <td style={{ padding: "14px 16px", whiteSpace: "nowrap" }}>
+                                <span
+                                  style={{
+                                    padding: "4px 10px",
+                                    borderRadius: "999px",
+                                    fontSize: "0.74rem",
+                                    fontWeight: 700,
+                                    background:
+                                      app.status === "approved_head" || app.status === "paid"
+                                        ? "rgba(16, 185, 129, 0.12)"
+                                        : app.status === "forwarded_head"
+                                          ? "rgba(124, 58, 237, 0.12)"
+                                          : app.status === "changes_requested"
+                                            ? "rgba(217, 119, 6, 0.12)"
+                                            : app.status.includes("rejected")
+                                              ? "rgba(190, 18, 60, 0.12)"
+                                              : "var(--theme-transparent, rgba(211, 84, 0, 0.1))",
+                                    color:
+                                      app.status === "approved_head" || app.status === "paid"
+                                        ? "#047857"
+                                        : app.status === "forwarded_head"
+                                          ? "#6D28D9"
+                                          : app.status === "changes_requested"
+                                            ? "#B45309"
+                                            : app.status.includes("rejected")
+                                              ? "#BE123C"
+                                              : "var(--theme-color-900, #D35400)",
+                                  }}
+                                >
+                                  {formatAppStatus(app.status)}
+                                </span>
+                              </td>
 
-                          {/* 3. TOTAL AMOUNT */}
-                          <td
-                            style={{
-                              padding: "12px 14px",
-                              fontFeatureSettings: "'tnum'",
-                              color: "#66564A",
-                            }}
-                          >
-                            {formatTaka(app.originalAmount, false)}
-                          </td>
-
-                          {/* 4. REQUESTED AMOUNT */}
-                          <td
-                            style={{
-                              padding: "12px 14px",
-                              fontWeight: 800,
-                              color: "var(--theme-color-900)",
-                              fontFeatureSettings: "'tnum'",
-                            }}
-                          >
-                            {formatTaka(app.requestedAmount, false)}
-                          </td>
-
-                          {/* 5. SUBMITTED DATE */}
-                          <td
-                            style={{ padding: "12px 14px", color: "#8C7A6A", fontSize: "0.8rem" }}
-                          >
-                            {app.submittedAt || "Recent"}
-                          </td>
-
-                          {/* 6. AI MATCH SCORE */}
-                          <td style={{ padding: "12px 14px" }}>
-                            <span
-                              style={{
-                                background: "rgba(4, 120, 87, 0.12)",
-                                color: "#047857",
-                                padding: "3px 8px",
-                                borderRadius: "999px",
-                                fontSize: "0.76rem",
-                                fontWeight: 800,
-                              }}
-                            >
-                              {app.aiMatchScore.toFixed(0)}% AI score
-                            </span>
-                          </td>
-
-                          {/* 7. STATUS */}
-                          <td style={{ padding: "12px 14px" }}>
-                            <span
-                              style={{
-                                padding: "4px 10px",
-                                borderRadius: "999px",
-                                fontSize: "0.76rem",
-                                fontWeight: 800,
-                                background:
-                                  app.status === "approved_head" || app.status === "paid"
-                                    ? "rgba(4, 120, 87, 0.12)"
-                                    : app.status === "forwarded_head"
-                                      ? "rgba(124, 58, 237, 0.12)"
-                                      : app.status === "changes_requested"
-                                        ? "rgba(217, 119, 6, 0.12)"
-                                        : app.status.includes("rejected")
-                                          ? "rgba(190, 18, 60, 0.12)"
-                                          : "var(--theme-transparent)",
-                                color:
-                                  app.status === "approved_head" || app.status === "paid"
-                                    ? "#047857"
-                                    : app.status === "forwarded_head"
-                                      ? "#7C3AED"
-                                      : app.status === "changes_requested"
-                                        ? "#D97706"
-                                        : app.status.includes("rejected")
-                                          ? "#BE123C"
-                                          : "var(--theme-color-900)",
-                              }}
-                            >
-                              {app.status === "forwarded_head"
-                                ? "Awaiting Head Approval"
-                                : app.status.replace("_", " ").toUpperCase()}
-                            </span>
-                          </td>
-
-                          {/* 8. ACTIONS */}
-                          <td style={{ padding: "12px 14px", textAlign: "right" }}>
-                            <button
-                              type="button"
-                              onClick={() => setReviewApp(app)}
-                              style={{
-                                background: "var(--theme-color-50)",
-                                border: "1px solid rgba(196, 154, 108, 0.4)",
-                                color: "var(--theme-color-900)",
-                                padding: "6px 12px",
-                                borderRadius: "8px",
-                                fontSize: "0.78rem",
-                                fontWeight: 800,
-                                cursor: "pointer",
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "4px",
-                              }}
-                            >
-                              <Eye size={13} /> Review Application
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                  )}
-                </tbody>
-              </table>
+                              {/* 8. ACTIONS */}
+                              <td style={{ padding: "14px 16px", textAlign: "right", whiteSpace: "nowrap" }}>
+                                <button
+                                  type="button"
+                                  onClick={() => setReviewApp(app)}
+                                  style={{
+                                    background: "var(--ms-surface, #FFFFFF)",
+                                    border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.42))",
+                                    color: "var(--ms-text-main, #241A14)",
+                                    padding: "6px 12px",
+                                    borderRadius: "8px",
+                                    fontSize: "0.78rem",
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "5px",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  <Eye size={13} /> Review
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          );
+        })()}
 
       {/* PHASE 18 — IMMUTABLE INSTITUTIONAL AUDIT TRAIL */}
 

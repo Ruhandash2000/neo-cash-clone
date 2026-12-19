@@ -1,8 +1,8 @@
 /**
- * SSLCommerz IPN Handler — POST /api/payment/ipn
+ * Payment provider callbacks — POST /api/payment/*
  *
  * Uses TanStack Start's createServerFn with typed validator.
- * SSLCommerz POSTs form data to this endpoint. The route handler
+ * aamarPay POSTs form data to these endpoints. The route handler
  * extracts the body and passes it as a plain object to the server fn.
  *
  * Wire this into app.config.ts nitro.handlers if using SSR mode,
@@ -15,12 +15,12 @@ import { handleIPNValidation } from "@/lib/sslcommerz-ipn.server";
 
 export const ipnHandler = createServerFn({ method: "POST" })
   .validator((data: unknown) => {
-    // SSLCommerz sends form-urlencoded; TanStack Start deserializes it as an object
+    // The provider sends form-urlencoded; TanStack Start deserializes it as an object
     return data as Record<string, string>;
   })
   .handler(async ({ data }) => {
     const result = await handleIPNValidation(data);
-    // SSLCommerz expects a 200 text response
+    // The provider expects an acknowledgement after server-side verification.
     return { settled: result.settled, error: result.error };
   });
 
@@ -28,41 +28,28 @@ export const successHandler = createServerFn({ method: "POST" })
   .validator((data: unknown) => data as Record<string, string>)
   .handler(async ({ data }) => {
     await handleIPNValidation(data).catch(() => null);
+    const tranId = data["tran_id"] ?? data["mer_txnid"] ?? "";
     return {
-      redirectTo: `/dashboard?payment=success&tran_id=${data["tran_id"] ?? ""}&purpose=${data["value_c"] ?? "fee_payment"}`,
+      redirectTo: `/dashboard?payment=success${tranId ? `&tran_id=${encodeURIComponent(tranId)}` : ""}`,
     };
   });
 
 export const failHandler = createServerFn({ method: "POST" })
   .validator((data: unknown) => data as Record<string, string>)
   .handler(async ({ data }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const db = supabaseAdmin as any;
-    const tran_id = data["tran_id"] ?? "";
-    if (tran_id) {
-      await db
-        .from("sslcommerz_sessions")
-        .update({ status: "failed", ipn_raw: data, ipn_received_at: new Date().toISOString() })
-        .eq("tran_id", tran_id)
-        .catch(() => null);
-    }
-    return { redirectTo: `/dashboard?payment=failed&tran_id=${tran_id}` };
+    const tranId = data["tran_id"] ?? data["mer_txnid"] ?? "";
+    await handleIPNValidation({ ...data, tran_id: tranId }).catch(() => null);
+    return {
+      redirectTo: `/dashboard?payment=failed${tranId ? `&tran_id=${encodeURIComponent(tranId)}` : ""}`,
+    };
   });
 
 export const cancelHandler = createServerFn({ method: "POST" })
   .validator((data: unknown) => data as Record<string, string>)
   .handler(async ({ data }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const db = supabaseAdmin as any;
-    const tran_id = data["tran_id"] ?? "";
-    if (tran_id) {
-      await db
-        .from("sslcommerz_sessions")
-        .update({ status: "cancelled", ipn_raw: data, ipn_received_at: new Date().toISOString() })
-        .eq("tran_id", tran_id)
-        .catch(() => null);
-    }
-    return { redirectTo: `/dashboard?payment=cancelled&tran_id=${tran_id}` };
+    const tranId = data["tran_id"] ?? data["mer_txnid"] ?? "";
+    await handleIPNValidation({ ...data, tran_id: tranId }).catch(() => null);
+    return {
+      redirectTo: `/dashboard?payment=cancelled${tranId ? `&tran_id=${encodeURIComponent(tranId)}` : ""}`,
+    };
   });
