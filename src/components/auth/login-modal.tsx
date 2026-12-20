@@ -186,6 +186,54 @@ export function LoginModal({
     setSignupStage("verify");
   };
 
+  /** Load profile and activate reactive store user after password or biometric auth */
+  const hydrateSessionProfile = async (userId: string, userEmail: string): Promise<boolean> => {
+    const { data: profileData } = await supabase
+      .from("profiles")
+      .select(
+        "id, username, full_name, role, institution_id, is_demo_user, avatar_url, student_id, department, class_year, section, semester, session_year, phone, is_verified",
+      )
+      .eq("id", userId)
+      .single();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const profile = profileData as any;
+    if (
+      !profile ||
+      !["student", "admin", "head", "provisioner", "demo_controller"].includes(profile.role)
+    ) {
+      setStatus({
+        tone: "error",
+        message: "Your account has not been provisioned with an authorized role.",
+      });
+      await supabase.auth.signOut();
+      return false;
+    }
+    actions.activateSessionUser({
+      id: profile.id,
+      userId: profile.username,
+      email: userEmail,
+      fullName: profile.full_name || profile.username,
+      role: (profile.role === "provisioner" ? "admin" : profile.role) as
+        | "student"
+        | "admin"
+        | "head"
+        | "demo_controller",
+      institutionId: profile.institution_id || "",
+      institutionName: profile.institution_id || "",
+      isDemoUser: profile.is_demo_user ?? false,
+      avatarUrl: profile.avatar_url || undefined,
+      studentId: profile.student_id,
+      department: profile.department,
+      classYear: profile.class_year,
+      section: profile.section,
+      semester: profile.semester,
+      sessionYear: profile.session_year,
+      phone: profile.phone,
+      isVerified: profile.is_verified,
+    });
+    return true;
+  };
+
   /** Authenticate with Supabase email and password. */
   const handlePasswordLogin = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -220,49 +268,8 @@ export function LoginModal({
       return;
     }
 
-    const { data: profileData } = await supabase
-      .from("profiles")
-      .select(
-        "id, username, full_name, role, institution_id, is_demo_user, avatar_url, student_id, department, class_year, section, semester, session_year, phone, is_verified",
-      )
-      .eq("id", data.user.id)
-      .single();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const profile = profileData as any;
-    if (
-      !profile ||
-      !["student", "admin", "head", "provisioner", "demo_controller"].includes(profile.role)
-    ) {
-      setStatus({
-        tone: "error",
-        message: "Your account has not been provisioned with an authorized role.",
-      });
-      await supabase.auth.signOut();
-      return;
-    }
-    actions.activateSessionUser({
-      id: profile.id,
-      userId: profile.username,
-      email: data.user.email ?? "",
-      fullName: profile.full_name || profile.username,
-      role: (profile.role === "provisioner" ? "admin" : profile.role) as
-        | "student"
-        | "admin"
-        | "head"
-        | "demo_controller",
-      institutionId: profile.institution_id || "",
-      institutionName: profile.institution_id || "",
-      isDemoUser: profile.is_demo_user ?? false,
-      avatarUrl: profile.avatar_url || undefined,
-      studentId: profile.student_id,
-      department: profile.department,
-      classYear: profile.class_year,
-      section: profile.section,
-      semester: profile.semester,
-      sessionYear: profile.session_year,
-      phone: profile.phone,
-      isVerified: profile.is_verified,
-    });
+    const hydrated = await hydrateSessionProfile(data.user.id, data.user.email ?? "");
+    if (!hydrated) return;
 
     if (!remember) sessionStorage.setItem("neo-session-only", "1");
     await finishLogin("password");
@@ -305,11 +312,15 @@ export function LoginModal({
     setStatus({ tone: "info", message: "Waiting for your device to verify you…" });
     setBusy(true);
     const result = await signInWithBiometric();
-    setBusy(false);
     if (!result.ok) {
+      setBusy(false);
       setStatus({ tone: "error", message: result.error });
       return;
     }
+    const hydrated = await hydrateSessionProfile(result.userId, result.email);
+    setBusy(false);
+    if (!hydrated) return;
+    if (!remember) sessionStorage.setItem("neo-session-only", "1");
     setStatus({ tone: "success", message: "Verified. Welcome to Neo Cashless!" });
     await finishLogin("biometric");
   };

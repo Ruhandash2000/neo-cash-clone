@@ -264,3 +264,98 @@ export const importStudentRoster = createServerFn({ method: "POST" })
 
     return { imported, rejected, errors };
   });
+
+/**
+ * Allows an institution Admin to correct a pending student's registration/student ID
+ * (for example, when the submitted ID collides with an already-approved student).
+ * Uniqueness is strictly enforced server-side against approved profiles in the same institution.
+ */
+export const adminUpdatePendingStudentId = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) => {
+    const d = input as { targetUserId?: unknown; studentId?: unknown };
+    const targetUserId = typeof d?.targetUserId === "string" ? d.targetUserId.trim() : "";
+    const studentId = typeof d?.studentId === "string" ? d.studentId.trim() : "";
+    if (!targetUserId) {
+      throw new Error("Target student is required.");
+    }
+    if (studentId.length < 1 || studentId.length > 128) {
+      throw new Error("Student ID must be between 1 and 128 characters.");
+    }
+    return { targetUserId, studentId };
+  })
+  .handler(async ({ context, data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const db = supabaseAdmin as any;
+
+    const { data: adminProfile, error: adminErr } = await db
+      .from("profiles")
+      .select("role, institution_id")
+      .eq("id", context.userId)
+      .maybeSingle();
+
+    if (adminErr || adminProfile?.role !== "admin" || !adminProfile.institution_id) {
+      throw new Error("Unauthorized: Only an institution Admin can update a pending student ID.");
+    }
+
+    const { data: targetProfile, error: targetErr } = await db
+      .from("profiles")
+      .select("id, role, institution_id, admission_status")
+      .eq("id", data.targetUserId)
+      .maybeSingle();
+
+    if (targetErr || !targetProfile) {
+      throw new Error("Student record was not found.");
+    }
+    if (targetProfile.institution_id !== adminProfile.institution_id) {
+      throw new Error("Unauthorized: Student belongs to a different institution.");
+    }
+    if (targetProfile.role !== "student") {
+      throw new Error("Only student accounts can be updated here.");
+    }
+    if ((targetProfile.admission_status || "pending") !== "pending") {
+      throw new Error("Only pending admission requests can have their Student ID edited.");
+    }
+
+    const normalizedNewId = data.studentId.toLowerCase();
+    const { data: approvedMatches, error: dupErr } = await db
+      .from("profiles")
+      .select("id, full_name, student_id")
+      .eq("institution_id", adminProfile.institution_id)
+      .eq("admission_status", "approved")
+      .neq("id", data.targetUserId)
+      .not("student_id", "is", null);
+
+    if (dupErr) {
+      throw new Error("Could not verify Student ID uniqueness. Please retry.");
+    }
+
+    const conflict = (approvedMatches ?? []).find(
+      (row: { student_id?: string | null }) =>
+        typeof row.student_id === "string" && row.student_id.trim().toLowerCase() === normalizedNewId,
+    );
+    if (conflict) {
+      const ownerName =
+        typeof conflict.full_name === "string" && conflict.full_name.trim()
+          ? conflict.full_name.trim()
+          : "another approved student";
+      throw new Error(`Student ID "${data.studentId}" is already claimed by ${ownerName}.`);
+    }
+
+    const { error: updateErr } = await db
+      .from("profiles")
+      .update({
+        student_id: data.studentId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", data.targetUserId)
+      .eq("institution_id", adminProfile.institution_id)
+      .eq("admission_status", "pending");
+
+    if (updateErr) {
+      throw new Error("Could not update Student ID. Please retry.");
+    }
+
+    return { ok: true, studentId: data.studentId };
+  });

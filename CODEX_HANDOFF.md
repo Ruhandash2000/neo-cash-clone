@@ -1,4 +1,28 @@
-## Latest checkpoint — 2026-12-21 (Partial Payment Submit Button & Validation UX Fix — local only)
+## Latest checkpoint — 2026-12-21 (End-to-End Biometric Fingerprint / WebAuthn Passkey Overhaul — local only)
+- **Live DB audit (NO migration required):** Verified `webauthn_credentials` & `webauthn_challenges` exist with RLS; Cloudflare secrets include `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `PUBLIC_APP_URL`. Observed 1 valid registered credential (`singleDevice`, `internal`, `counter: 0`, `last_used_at: null`).
+- **Completed locally:**
+  - New `src/lib/webauthn-helpers.ts`: pure Web-Standard `bytesToBase64Url`, `base64UrlToBytes`, `encodeUserHandle`, `resolveRelyingParty` (proxy/localhost/Cloudflare safe, rejects spoofed Origin), `isDuplicateCredentialError`.
+  - `src/lib/webauthn.functions.ts`: removed Node `Buffer`, checked `storeChallenge` errors, atomic `consumeChallenge` CAS update, platform vs roaming `authenticatorSelection` (`residentKey: "required"`, `requireResidentKey: true`), `23505` duplicate check, `sb_publishable_` fetch handling + `VITE_SUPABASE_PUBLISHABLE_KEY` fallback, `verifyOtp({ type: "magiclink" })`, added `deleteMyCredential` (ownership-enforced), expanded `listMyCredentials`.
+  - `src/lib/biometrics.ts`: added `biometricsSupport()`, stopped swallowing server errors, added `"platform" | "any"` enrollment param, clearer WebAuthn error copy + domain-binding tip, returned `{ ok: true, userId, email }` on sign-in.
+  - `src/components/auth/login-modal.tsx`: shared `hydrateSessionProfile()` so biometric login loads `profiles`, enforces authorized roles, and updates `useNeoStore().currentSessionUser`.
+  - `src/components/dashboard/account-profile-screen.tsx`: stopped falsely blocking registration on `platform === false`, added `Other Passkey / Phone` button, registered passkeys list with `Remove` actions + timestamps, and domain-binding note.
+  - New `tests/webauthn-helpers.unit.test.ts` (6 unit tests).
+- **Checks:** `npx vitest run tests/webauthn-helpers.unit.test.ts` PASS (6/6); `npx tsc --noEmit` PASS (0 errors); targeted ESLint across all 6 files PASS (0 errors, 0 warnings); `npm run build` PASS (`2.07s`, before type-only `describe()` return-type narrowing).
+- **Not verified:** Real physical fingerprint/Face ID prompt end-to-end (register -> sign out -> biometric sign-in -> remove) awaits user test on device.
+- **Not pushed/deployed:** Kept local (along with the earlier Student Admission Duplicate-ID fix).
+
+## Previous checkpoint — 2026-12-21 (Student Admission Duplicate-ID Conflict Detection & Inline Edit ID Fix — local only)
+- **Root cause:** Verified live Supabase `public.admin_review_admission` (Phase 37) intentionally throws `'This student ID is already claimed.'` when an institution already has an approved student with that `student_id`. Both pending rows in `dhaka-city-college` collide with already-approved students:
+  - `alu vorta` (`aluvorta10taka@gmail.com`): ID `20502002729` -> already claimed by `Tanvir Hasan Akash` (`idforfaking002@gmail.com`).
+  - `Ruhan Dash` (`shelly1972paul@gmail.com`): ID `20502002617` -> already claimed by `Ruhan Dibya` (`flashbackruhan@gmail.com`).
+  - In `src/components/dashboard/academic-operations-panel.tsx`, `reviewAdmission` swallowed the RPC error behind a generic toast with no conflict badge or way to fix the pending ID.
+- **Completed locally (NO DB migration required):**
+  - `src/lib/college-identity.functions.ts`: added server-enforced `adminUpdatePendingStudentId` (`requireSupabaseAuth`, `role === 'admin'`, same `institution_id`, target `student` + `pending`, uniqueness check against approved profiles in same institution).
+  - `src/components/dashboard/academic-operations-panel.tsx`: added allowlisted `getSafeAdmissionError`, live `approvedByStudentId` conflict detection (`Claimed by <Name>` badge + Pending banner conflict count), disabled `Approve` on conflicted rows with tooltip, and inline `Edit ID` -> `Save`/`Cancel` (`Enter`/`Escape`).
+- **Checks:** `npx tsc --noEmit` PASS (0 errors); `npx eslint src/components/dashboard/academic-operations-panel.tsx src/lib/college-identity.functions.ts --rule "prettier/prettier: off"` PASS (0 errors, 0 warnings); `npm run build` PASS (`2.79s`, run before the type-only `AcademicStudent` -> `Student` fix).
+- **Not modified / pending:** Live pending students were NOT auto-mutated; Admin can now resolve them directly in the UI via `Edit ID` -> `Save` -> `Approve`, or `Reject`. Kept local (not pushed/deployed yet).
+
+## Previous checkpoint — 2026-12-21 (Partial Payment Submit Button & Validation UX Fix — pushed as `2a0920c`)
 - **Root cause:** Verified live Supabase requires **NO migration** (`submit_partial_application_v2` RPC and `partial_payment_applications.ai_rewritten_application` exist; user draft `c4bc69b4-14c6-4506-8020-8ce5a01c41c0` had `95%` match and `guardian_phone: null`). Clicking `Submit · Eligible for Auto Approval` failed client-side validation silently because `partialSubmitMsg` rendered only at the top of the scrolled modal (off-screen) with no toast, no field highlight, and no focus jump. Also the Submit button label threshold was stale (`>= 90` instead of `>= 80`).
 - **Completed locally (`src/components/dashboard/student-panel.tsx`):**
   - Added `sonner` `toast.error` alerts, `noValidate`, `partialFieldErrors` state (strictly typed for `exactOptionalPropertyTypes: true` via `clearPartialFieldError`), inline red field borders/helper text, and smooth `scrollIntoView` + focus on first missing field.

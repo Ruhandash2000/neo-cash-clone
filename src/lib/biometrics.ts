@@ -21,29 +21,53 @@ import {
 /** Return type for WebAuthn biometric operations */
 export type BiometricResult = { ok: true } | { ok: false; error: string; cancelled?: boolean };
 
+export type BiometricSignInResult =
+  | { ok: true; userId: string; email: string }
+  | { ok: false; error: string; cancelled?: boolean };
+
+export type BiometricSupport = {
+  webauthn: boolean;
+  platform: boolean;
+};
+
+/**
+ * Inspects both general WebAuthn/passkey support and built-in platform sensor availability.
+ */
+export async function biometricsSupport(): Promise<BiometricSupport> {
+  if (typeof window === "undefined" || !browserSupportsWebAuthn()) {
+    return { webauthn: false, platform: false };
+  }
+  try {
+    const platform = await platformAuthenticatorIsAvailable();
+    return { webauthn: true, platform };
+  } catch {
+    return { webauthn: true, platform: false };
+  }
+}
+
 /**
  * Checks whether WebAuthn biometric authentication is supported by the current browser and device hardware.
  */
 export async function biometricsAvailable(): Promise<boolean> {
-  if (typeof window === "undefined" || !browserSupportsWebAuthn()) return false;
-  try {
-    return await platformAuthenticatorIsAvailable();
-  } catch {
-    return false;
-  }
+  const support = await biometricsSupport();
+  return support.webauthn;
 }
 
 /** Formats WebAuthn exception errors into user-friendly status responses */
-function describe(error: unknown, mode: "enroll" | "signin"): BiometricResult {
+function describe(
+  error: unknown,
+  mode: "enroll" | "signin",
+): { ok: false; error: string; cancelled?: boolean } {
   const err = error as { name?: string; message?: string };
+  const host = typeof window !== "undefined" ? window.location.hostname : "this site";
   if (err?.name === "NotAllowedError" || err?.name === "AbortError") {
     return {
       ok: false,
       cancelled: true,
       error:
         mode === "signin"
-          ? "Verification was cancelled, or this device has no registered passkey yet. Sign in with email or Google and register this device in Account & Profile."
-          : "Device registration was cancelled.",
+          ? `Verification was cancelled, or no passkey is saved for ${host} yet. Sign in with email or Google and register this device in Account & Profile.`
+          : "Device registration was cancelled or timed out. Make sure your fingerprint, Face ID, or Windows Hello PIN is enabled.",
     };
   }
   if (err?.name === "SecurityError") {
@@ -53,7 +77,16 @@ function describe(error: unknown, mode: "enroll" | "signin"): BiometricResult {
     };
   }
   if (err?.name === "InvalidStateError" && mode === "enroll") {
-    return { ok: false, error: "This device is already registered for your account." };
+    return { ok: false, error: "This device passkey is already registered for your account." };
+  }
+  if (err?.name === "NotSupportedError" || err?.name === "ConstraintError") {
+    return {
+      ok: false,
+      error:
+        mode === "enroll"
+          ? "No built-in fingerprint/PIN authenticator was found on this device. Try 'Use Passkey / Other Device' or set up Windows Hello / screen lock."
+          : "This device does not support the requested passkey verification method.",
+    };
   }
   return { ok: false, error: err?.message ?? "Your device could not complete the request." };
 }
@@ -61,16 +94,22 @@ function describe(error: unknown, mode: "enroll" | "signin"): BiometricResult {
 /**
  * Registers the user's device authenticator (passkey / fingerprint) for biometric login.
  */
-export async function enrollBiometric(): Promise<BiometricResult> {
-  if (!browserSupportsWebAuthn()) {
+export async function enrollBiometric(
+  attachment: "platform" | "any" = "platform",
+): Promise<BiometricResult> {
+  if (typeof window === "undefined" || !browserSupportsWebAuthn()) {
     return { ok: false, error: "This browser does not support device authentication." };
   }
   try {
-    const { optionsJSON } = await getRegistrationOptions();
+    const { optionsJSON, error: optionsError } = await getRegistrationOptions({
+      data: { attachment },
+    });
     if (!optionsJSON) {
       return {
         ok: false,
-        error: "Biometric sign-in is temporarily unavailable. Please use your email and password.",
+        error:
+          optionsError ??
+          "Biometric sign-in is temporarily unavailable. Please use your email and password.",
       };
     }
     const options = JSON.parse(optionsJSON) as Parameters<
@@ -91,16 +130,18 @@ export async function enrollBiometric(): Promise<BiometricResult> {
 /**
  * Authenticates the user using a registered biometric device (Fingerprint / FaceID / Hardware PIN).
  */
-export async function signInWithBiometric(): Promise<BiometricResult> {
-  if (!browserSupportsWebAuthn()) {
+export async function signInWithBiometric(): Promise<BiometricSignInResult> {
+  if (typeof window === "undefined" || !browserSupportsWebAuthn()) {
     return { ok: false, error: "This browser does not support device authentication." };
   }
   try {
-    const { optionsJSON } = await getAuthenticationOptions();
+    const { optionsJSON, error: optionsError } = await getAuthenticationOptions();
     if (!optionsJSON) {
       return {
         ok: false,
-        error: "Biometric sign-in is temporarily unavailable. Please use your email and password.",
+        error:
+          optionsError ??
+          "Biometric sign-in is temporarily unavailable. Please use your email and password.",
       };
     }
     const options = JSON.parse(optionsJSON) as Parameters<
@@ -113,12 +154,18 @@ export async function signInWithBiometric(): Promise<BiometricResult> {
     if (!result.verified) return { ok: false, error: result.error ?? "Verification failed." };
 
     // Establish Supabase auth session using returned tokens
-    const { error } = await supabase.auth.setSession({
+    const { data, error } = await supabase.auth.setSession({
       access_token: result.accessToken,
       refresh_token: result.refreshToken,
     });
-    if (error) return { ok: false, error: error.message };
-    return { ok: true };
+    if (error || !data?.user) {
+      return { ok: false, error: error?.message ?? "Could not finalize sign-in session." };
+    }
+    return {
+      ok: true,
+      userId: data.user.id,
+      email: data.user.email ?? "",
+    };
   } catch (error) {
     return describe(error, "signin");
   }

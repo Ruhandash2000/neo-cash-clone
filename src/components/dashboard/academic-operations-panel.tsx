@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { runFeeRemindersNow } from "@/lib/fee-reminders.functions";
+import { adminUpdatePendingStudentId } from "@/lib/college-identity.functions";
 import {
   MAX_SECTIONS_PER_SEMESTER,
   SEMESTER_OPTIONS,
@@ -166,6 +167,9 @@ export function AcademicOperationsPanel({
   const [runningReminders, setRunningReminders] = useState(false);
   const [lastFeeNotice, setLastFeeNotice] = useState<string | null>(null);
   const [reviewingStudentId, setReviewingStudentId] = useState<string | null>(null);
+  const [editingStudentIdFor, setEditingStudentIdFor] = useState<string | null>(null);
+  const [editingStudentIdValue, setEditingStudentIdValue] = useState("");
+  const [savingStudentIdFor, setSavingStudentIdFor] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
 
   const deptQ = useQuery({
@@ -306,7 +310,32 @@ export function AcademicOperationsPanel({
     return { ...old, [key]: value };
   };
 
-  const reviewAdmission = async (studentId: string, status: "approved" | "rejected") => {
+  const getSafeAdmissionError = (rawMessage: string | undefined, targetStudentId?: string) => {
+    const msg = (rawMessage ?? "").trim();
+    const normalizedId = targetStudentId?.trim().toLowerCase() ?? "";
+    const conflict = normalizedId ? approvedByStudentId.get(normalizedId) : undefined;
+    if (msg.toLowerCase().includes("already claimed")) {
+      return conflict?.full_name
+        ? `Cannot approve: Student ID "${targetStudentId}" is already claimed by ${conflict.full_name}. Click "Edit ID" to assign a unique ID.`
+        : "Cannot approve: This Student ID is already claimed by another approved student. Click \"Edit ID\" to assign a unique ID.";
+    }
+    const allowlisted = [
+      "Unauthorized:",
+      "Invalid review decision",
+      "Invalid transition:",
+      "This registration number needs institution review",
+    ];
+    if (allowlisted.some((prefix) => msg.startsWith(prefix))) {
+      return msg;
+    }
+    return "Admission review could not be saved. Refresh and try again.";
+  };
+
+  const reviewAdmission = async (
+    studentId: string,
+    status: "approved" | "rejected",
+    registrationId?: string | null,
+  ) => {
     setReviewingStudentId(studentId);
     try {
       const { error } = await supabase.rpc("admin_review_admission", {
@@ -314,7 +343,7 @@ export function AcademicOperationsPanel({
         p_status: status,
       });
       if (error) {
-        toast.error("Admission review could not be saved. Refresh and try again.");
+        toast.error(getSafeAdmissionError(error.message, registrationId ?? undefined));
         return;
       }
       await Promise.all([
@@ -328,6 +357,28 @@ export function AcademicOperationsPanel({
       toast.error("Admission review could not be saved. Check your connection and try again.");
     } finally {
       setReviewingStudentId(null);
+    }
+  };
+
+  const savePendingStudentId = async (targetUserId: string) => {
+    const trimmed = editingStudentIdValue.trim();
+    if (!trimmed) {
+      toast.error("Enter a valid Student ID.");
+      return;
+    }
+    setSavingStudentIdFor(targetUserId);
+    try {
+      await adminUpdatePendingStudentId({
+        data: { targetUserId, studentId: trimmed },
+      });
+      await qc.invalidateQueries({ queryKey: ["academic", "students", institutionId] });
+      setEditingStudentIdFor(null);
+      setEditingStudentIdValue("");
+      toast.success("Student ID updated. You can now approve this request.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update Student ID.");
+    } finally {
+      setSavingStudentIdFor(null);
     }
   };
 
@@ -630,6 +681,24 @@ export function AcademicOperationsPanel({
   const approvedStudents = useMemo(
     () => students.filter((s) => s.admission_status === "approved"),
     [students],
+  );
+  const approvedByStudentId = useMemo(() => {
+    const map = new Map<string, Student>();
+    for (const s of approvedStudents) {
+      const key = s.student_id?.trim().toLowerCase();
+      if (key && !map.has(key)) {
+        map.set(key, s);
+      }
+    }
+    return map;
+  }, [approvedStudents]);
+  const duplicatePendingCount = useMemo(
+    () =>
+      pendingStudents.filter((s) => {
+        const key = s.student_id?.trim().toLowerCase();
+        return Boolean(key && approvedByStudentId.has(key));
+      }).length,
+    [pendingStudents, approvedByStudentId],
   );
   const directoryStudents = useMemo(() => {
     const base =
@@ -1721,6 +1790,12 @@ export function AcademicOperationsPanel({
           >
             <span style={{ color: "#92400E", fontWeight: 700 }}>
               {pendingStudents.length} student admission request(s) waiting for your approval.
+              {duplicatePendingCount > 0 && (
+                <span style={{ color: "#B91C1C", marginLeft: 8 }}>
+                  ({duplicatePendingCount} duplicate Student ID conflict
+                  {duplicatePendingCount > 1 ? "s" : ""} — click Edit ID to resolve)
+                </span>
+              )}
             </span>
             <button
               type="button"
@@ -1780,6 +1855,12 @@ export function AcademicOperationsPanel({
                   .filter(Boolean)
                   .join(" • ");
                 const stStatus = s.admission_status || "pending";
+                const normalizedStudentId = s.student_id?.trim().toLowerCase() ?? "";
+                const idConflict =
+                  stStatus === "pending" && normalizedStudentId
+                    ? approvedByStudentId.get(normalizedStudentId)
+                    : undefined;
+                const isEditingId = editingStudentIdFor === s.id;
                 return (
                   <tr key={s.id}>
                     <td style={{ padding: 10, borderBottom: "1px solid var(--ms-border, #F1E8DD)" }}>
@@ -1798,7 +1879,78 @@ export function AcademicOperationsPanel({
                         fontVariantNumeric: "tabular-nums",
                       }}
                     >
-                      {s.student_id || "—"}
+                      {isEditingId ? (
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <input
+                            style={{ ...field, width: 150, height: 32, padding: "0 8px", fontSize: 12.5 }}
+                            value={editingStudentIdValue}
+                            onChange={(e) => setEditingStudentIdValue(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void savePendingStudentId(s.id);
+                              } else if (e.key === "Escape") {
+                                setEditingStudentIdFor(null);
+                                setEditingStudentIdValue("");
+                              }
+                            }}
+                            placeholder="Unique Student ID"
+                            maxLength={128}
+                            autoFocus
+                          />
+                          <button
+                            type="button"
+                            disabled={savingStudentIdFor === s.id}
+                            onClick={() => void savePendingStudentId(s.id)}
+                            style={{ ...button, height: 30, padding: "0 10px", fontSize: 11.5, background: "#047857" }}
+                          >
+                            {savingStudentIdFor === s.id ? "Saving…" : "Save"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingStudentIdFor(null);
+                              setEditingStudentIdValue("");
+                            }}
+                            style={{
+                              ...button,
+                              height: 30,
+                              padding: "0 10px",
+                              fontSize: 11.5,
+                              background: "transparent",
+                              color: "var(--ms-text-muted, #66564A)",
+                              border: "1px solid var(--ms-border, #E7D8C8)",
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                          <span style={{ fontWeight: idConflict ? 700 : 500 }}>
+                            {s.student_id || "—"}
+                          </span>
+                          {idConflict && (
+                            <span
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                width: "fit-content",
+                                fontSize: 11,
+                                fontWeight: 700,
+                                color: "#B91C1C",
+                                background: "rgba(185, 28, 28, 0.12)",
+                                border: "1px solid rgba(185, 28, 28, 0.3)",
+                                borderRadius: 999,
+                                padding: "2px 8px",
+                              }}
+                            >
+                              Claimed by {idConflict.full_name || "approved student"}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td
                       style={{
@@ -1844,12 +1996,44 @@ export function AcademicOperationsPanel({
                         readOnly ? (
                           "Awaiting admin review"
                         ) : (
-                          <div style={{ display: "flex", gap: 6 }}>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            {!isEditingId && (
+                              <button
+                                type="button"
+                                style={{
+                                  ...button,
+                                  height: 32,
+                                  padding: "0 10px",
+                                  fontSize: 12,
+                                  background: idConflict ? "#B45309" : "rgba(140, 122, 106, 0.22)",
+                                  color: idConflict ? "#FFFFFF" : "var(--ms-text-main, inherit)",
+                                }}
+                                onClick={() => {
+                                  setEditingStudentIdFor(s.id);
+                                  setEditingStudentIdValue(s.student_id ?? "");
+                                }}
+                              >
+                                Edit ID
+                              </button>
+                            )}
                             <button
                               type="button"
-                              style={{ ...button, height: 32, padding: "0 12px", fontSize: 12, background: "#047857" }}
-                              disabled={reviewingStudentId === s.id}
-                              onClick={() => void reviewAdmission(s.id, "approved")}
+                              style={{
+                                ...button,
+                                height: 32,
+                                padding: "0 12px",
+                                fontSize: 12,
+                                background: idConflict ? "rgba(4, 120, 87, 0.35)" : "#047857",
+                                opacity: idConflict ? 0.6 : 1,
+                                cursor: idConflict || reviewingStudentId === s.id ? "not-allowed" : "pointer",
+                              }}
+                              title={
+                                idConflict
+                                  ? `Student ID already claimed by ${idConflict.full_name || "an approved student"}. Click Edit ID first.`
+                                  : "Approve student admission"
+                              }
+                              disabled={reviewingStudentId === s.id || Boolean(idConflict)}
+                              onClick={() => void reviewAdmission(s.id, "approved", s.student_id)}
                             >
                               {reviewingStudentId === s.id ? "Saving…" : "Approve"}
                             </button>
@@ -1857,7 +2041,7 @@ export function AcademicOperationsPanel({
                               type="button"
                               style={{ ...button, height: 32, padding: "0 12px", fontSize: 12, background: "#B91C1C" }}
                               disabled={reviewingStudentId === s.id}
-                              onClick={() => void reviewAdmission(s.id, "rejected")}
+                              onClick={() => void reviewAdmission(s.id, "rejected", s.student_id)}
                             >
                               Reject
                             </button>

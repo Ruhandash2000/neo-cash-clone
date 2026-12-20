@@ -15,10 +15,10 @@ import {
 import { AvatarUpload } from "@/components/ui/avatar-upload";
 import { StudentAcademicProfileEditor } from "@/components/dashboard/student-academic-profile-editor";
 import { StudentIdentityDocumentCard } from "@/components/verification/student-identity-document-card";
-import { biometricsAvailable, enrollBiometric } from "@/lib/biometrics";
+import { biometricsSupport, enrollBiometric } from "@/lib/biometrics";
 import { useNeoStore } from "@/lib/neo-cash-store";
 import { useTheme, type ColorTheme } from "@/lib/theme-provider";
-import { listMyCredentials } from "@/lib/webauthn.functions";
+import { deleteMyCredential, listMyCredentials } from "@/lib/webauthn.functions";
 
 const PALETTES: { id: ColorTheme; label: string; colors: string[] }[] = [
   { id: "sunset", label: "Sunset Vibes", colors: ["#EF4444", "#FB923C", "#FBBF24"] },
@@ -49,16 +49,21 @@ export function AccountProfileScreen({
   const { theme, toggleTheme, colorTheme, setColorTheme } = useTheme();
   const isDarkMode = theme === "dark";
 
-  const [bioSupported, setBioSupported] = useState<boolean | null>(null);
+  const [bioSupport, setBioSupport] = useState<{ webauthn: boolean; platform: boolean } | null>(
+    null,
+  );
   const [credentials, setCredentials] = useState<
     Array<{
       id: string;
       created_at: string;
       last_used_at: string | null;
       device_type: string | null;
+      backed_up?: boolean | null;
+      transports?: string[] | null;
     }>
   >([]);
   const [bioBusy, setBioBusy] = useState(false);
+  const [removingCredId, setRemovingCredId] = useState<string | null>(null);
   const [bioStatus, setBioStatus] = useState<{
     tone: "success" | "error";
     message: string;
@@ -66,8 +71,8 @@ export function AccountProfileScreen({
 
   useEffect(() => {
     let active = true;
-    void biometricsAvailable().then((ok) => {
-      if (active) setBioSupported(ok);
+    void biometricsSupport().then((support) => {
+      if (active) setBioSupport(support);
     });
     void listMyCredentials()
       .then((rows) => {
@@ -81,10 +86,19 @@ export function AccountProfileScreen({
     };
   }, []);
 
-  const handleEnrollDevice = async () => {
+  const refreshCredentials = async () => {
+    try {
+      const updated = await listMyCredentials();
+      if (Array.isArray(updated)) setCredentials(updated);
+    } catch {
+      // Non-fatal refresh error
+    }
+  };
+
+  const handleEnrollDevice = async (attachment: "platform" | "any" = "platform") => {
     setBioStatus(null);
     setBioBusy(true);
-    const result = await enrollBiometric();
+    const result = await enrollBiometric(attachment);
     setBioBusy(false);
     if (!result.ok) {
       setBioStatus({ tone: "error", message: result.error });
@@ -92,13 +106,30 @@ export function AccountProfileScreen({
     }
     setBioStatus({
       tone: "success",
-      message: "This device is now registered for biometric login.",
+      message:
+        "Registered! You can now sign out and use Biometric Login with this device's fingerprint, Face ID, or PIN.",
     });
+    await refreshCredentials();
+  };
+
+  const handleDeleteCredential = async (credId: string) => {
+    setBioStatus(null);
+    setRemovingCredId(credId);
     try {
-      const updated = await listMyCredentials();
-      if (Array.isArray(updated)) setCredentials(updated);
+      const res = await deleteMyCredential({ data: { id: credId } });
+      if (!res.ok) {
+        setBioStatus({ tone: "error", message: res.error });
+        return;
+      }
+      setCredentials((prev) => prev.filter((item) => item.id !== credId));
+      setBioStatus({
+        tone: "success",
+        message: "Passkey removed. You can register a new device anytime.",
+      });
     } catch {
-      // Non-fatal refresh error
+      setBioStatus({ tone: "error", message: "Could not remove this passkey. Please retry." });
+    } finally {
+      setRemovingCredId(null);
     }
   };
 
@@ -449,39 +480,148 @@ export function AccountProfileScreen({
                 Biometric & Passkey Login
               </h3>
               <p style={{ margin: 0, fontSize: "0.82rem", color: mutedCol, lineHeight: 1.5 }}>
-                {bioSupported === false
-                  ? "This browser or device does not report a built-in fingerprint or Face ID sensor."
-                  : "Register your mobile fingerprint, Face ID, or device PIN for passwordless sign-in."}
+                {bioSupport?.webauthn === false
+                  ? "This browser does not support WebAuthn passkeys. Use a modern Chrome, Edge, or Safari browser."
+                  : bioSupport?.platform === false
+                    ? "No built-in fingerprint/Face ID sensor was reported, but you can still register a passkey or phone."
+                    : "Register your mobile fingerprint, Face ID, or Windows Hello PIN for passwordless sign-in."}
               </p>
-              <p style={{ margin: "6px 0 0", fontSize: "0.78rem", fontWeight: 600, color: headingCol }}>
-                {credentials.length > 0
-                  ? `${credentials.length} ${credentials.length === 1 ? "device" : "devices"} registered`
-                  : "No devices registered yet"}
+              <p style={{ margin: "6px 0 0", fontSize: "0.75rem", color: mutedCol }}>
+                Passkeys are bound to{" "}
+                <strong style={{ color: headingCol }}>
+                  {typeof window !== "undefined" ? window.location.hostname : "this domain"}
+                </strong>
+                . Register once on each site/device you sign in from.
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            disabled={bioBusy || bioSupported === false}
-            onClick={() => void handleEnrollDevice()}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "8px",
-              padding: "10px 16px",
-              borderRadius: "10px",
-              border: "none",
-              background: bioSupported === false ? mutedCol : "#D35400",
-              color: "#FFFFFF",
-              fontWeight: 600,
-              fontSize: "0.86rem",
-              cursor: bioBusy || bioSupported === false ? "not-allowed" : "pointer",
-              opacity: bioBusy || bioSupported === false ? 0.6 : 1,
-            }}
-          >
-            <Fingerprint size={16} />
-            {bioBusy ? "Registering..." : "Register This Device"}
-          </button>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              disabled={bioBusy || bioSupport?.webauthn === false}
+              onClick={() => void handleEnrollDevice("platform")}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                padding: "10px 16px",
+                borderRadius: "10px",
+                border: "none",
+                background: bioSupport?.webauthn === false ? mutedCol : "#D35400",
+                color: "#FFFFFF",
+                fontWeight: 600,
+                fontSize: "0.86rem",
+                cursor: bioBusy || bioSupport?.webauthn === false ? "not-allowed" : "pointer",
+                opacity: bioBusy || bioSupport?.webauthn === false ? 0.6 : 1,
+              }}
+            >
+              <Fingerprint size={16} />
+              {bioBusy ? "Registering..." : "Register This Device"}
+            </button>
+            <button
+              type="button"
+              disabled={bioBusy || bioSupport?.webauthn === false}
+              onClick={() => void handleEnrollDevice("any")}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "10px 14px",
+                borderRadius: "10px",
+                border: `1px solid ${borderCol}`,
+                background: "transparent",
+                color: headingCol,
+                fontWeight: 600,
+                fontSize: "0.82rem",
+                cursor: bioBusy || bioSupport?.webauthn === false ? "not-allowed" : "pointer",
+                opacity: bioBusy || bioSupport?.webauthn === false ? 0.6 : 1,
+              }}
+            >
+              Other Passkey / Phone
+            </button>
+          </div>
+        </div>
+
+        {/* Registered Devices List */}
+        <div
+          style={{
+            marginTop: "14px",
+            paddingTop: "12px",
+            borderTop: `1px solid ${borderCol}`,
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px",
+          }}
+        >
+          <p style={{ margin: 0, fontSize: "0.78rem", fontWeight: 700, color: headingCol }}>
+            {credentials.length > 0
+              ? `${credentials.length} registered ${credentials.length === 1 ? "passkey" : "passkeys"}`
+              : "No registered passkeys yet"}
+          </p>
+          {credentials.map((cred) => {
+            const addedLabel = new Date(cred.created_at).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            });
+            const usedLabel = cred.last_used_at
+              ? `Last used ${new Date(cred.last_used_at).toLocaleString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}`
+              : "Never used yet";
+            const kindLabel =
+              cred.backed_up || cred.device_type === "multiDevice"
+                ? "Synced Passkey"
+                : "This Device (Biometric)";
+            return (
+              <div
+                key={cred.id}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "10px",
+                  flexWrap: "wrap",
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  background: subtleBg,
+                  border: `1px solid ${borderCol}`,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <Fingerprint size={16} color={isDarkMode ? "#FF8C42" : "#D35400"} />
+                  <div>
+                    <div style={{ fontSize: "0.82rem", fontWeight: 700, color: headingCol }}>
+                      {kindLabel}
+                    </div>
+                    <div style={{ fontSize: "0.73rem", color: mutedCol }}>
+                      Added {addedLabel} · {usedLabel}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={removingCredId === cred.id}
+                  onClick={() => void handleDeleteCredential(cred.id)}
+                  style={{
+                    padding: "6px 12px",
+                    borderRadius: "8px",
+                    border: "1px solid rgba(185, 28, 28, 0.3)",
+                    background: "rgba(185, 28, 28, 0.08)",
+                    color: isDarkMode ? "#F87171" : "#B91C1C",
+                    fontSize: "0.76rem",
+                    fontWeight: 700,
+                    cursor: removingCredId === cred.id ? "wait" : "pointer",
+                  }}
+                >
+                  {removingCredId === cred.id ? "Removing…" : "Remove"}
+                </button>
+              </div>
+            );
+          })}
         </div>
 
         {bioStatus && (
