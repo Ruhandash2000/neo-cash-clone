@@ -1,10 +1,29 @@
-## Latest checkpoint — 2026-12-20 (Root-Cause Fix for Cloudflare `placeholder.supabase.co` Auth Failure — local only)
-- **Root Cause:** Cloudflare Workers Git auto-build triggered on `git push` and overwrote our local `wrangler deploy` 52s later (`34e3632a...`). Because `.env` / `VITE_SUPABASE_URL` are not in Git, Vite baked `https://placeholder.supabase.co` into the browser bundle, breaking both Google OAuth and email/password login on `neo-cash-clone.sp2khb.workers.dev`.
+## Latest checkpoint — 2026-12-21 (Partial Payment Submit Button & Validation UX Fix — local only)
+- **Root cause:** Verified live Supabase requires **NO migration** (`submit_partial_application_v2` RPC and `partial_payment_applications.ai_rewritten_application` exist; user draft `c4bc69b4-14c6-4506-8020-8ce5a01c41c0` had `95%` match and `guardian_phone: null`). Clicking `Submit · Eligible for Auto Approval` failed client-side validation silently because `partialSubmitMsg` rendered only at the top of the scrolled modal (off-screen) with no toast, no field highlight, and no focus jump. Also the Submit button label threshold was stale (`>= 90` instead of `>= 80`).
+- **Completed locally (`src/components/dashboard/student-panel.tsx`):**
+  - Added `sonner` `toast.error` alerts, `noValidate`, `partialFieldErrors` state (strictly typed for `exactOptionalPropertyTypes: true` via `clearPartialFieldError`), inline red field borders/helper text, and smooth `scrollIntoView` + focus on first missing field.
+  - Added clickable inline **readiness badges** (`Profile NID`, `Valid Amount`, `Guardian Name`, `Guardian Phone`, `Reason`, `AI Match`/`Exception Note`) and moved `partialSubmitMsg` inline directly above the footer buttons, with spinner state on submit.
+  - Auto-populates `partialReason` from `docVerificationResult.aiRewrittenApplication` when empty in `guardian_signature` mode (both on verification callback and submit fallback).
+  - Fixed Submit button label threshold from `>= 90` to `>= 80`.
+- **Checks:** `npx tsc --noEmit` PASS (0 errors); `npx eslint src/components/dashboard/student-panel.tsx --rule "prettier/prettier: off"` PASS (0 errors, 0 warnings); `npm run build` PASS (`2.94s`).
+- **Not verified / untouched:** User's live draft `c4bc69b4-14c6-4506-8020-8ce5a01c41c0` was NOT mutated; end-to-end click submission in the browser awaits the user filling Guardian Phone and submitting.
+- **Not pushed/deployed:** Kept local per standing rule (do not `git push` or deploy unless explicitly asked).
+
+## Previous checkpoint — 2026-12-20 (PWA Install Popup Transparent Neo Logo & Glassmorphic Redesign — local only)
+- **Completed locally:**
+  - Created trimmed, pure-transparent `public/neo-pwa-logo.png` (`256×181`, `34.1 KB`, verified corner alpha `A=0`) from the user's purple **Neo** logo upload.
+  - Upgraded `src/components/pwa/pwa-manager.tsx`: replaced the old dark-square `/icon-192.jpg` with the borderless floating transparent `/neo-pwa-logo.png` (no background box; subtle silhouette drop-shadow), redesigned the install popup & iOS hint with deep violet-obsidian frosted glassmorphism (`backdrop-filter: blur(22px)`), cohesive violet `Install App` CTA & glass `Not now` button, `App` pill badge, circular close button, safe-area inset, `Escape` dismissal, `appinstalled` cleanup, SSR-safe iOS Safari detection in `useEffect`, and `prefers-reduced-motion` support.
+- **Checks:** `npx tsc --noEmit` PASS (0 errors); `npx eslint src/components/pwa/pwa-manager.tsx --rule "prettier/prettier: off"` PASS (0 errors, 0 warnings); `npm run build` PASS (SSR `2.27s`).
+- **Not verified:** Visually inspecting the live `beforeinstallprompt` banner in Chrome/Android.
+- **Not pushed/deployed:** Kept local per user's standing rule; do not `git push` or deploy unless explicitly requested.
+
+## Previous checkpoint — 2026-12-20 (Cloudflare `placeholder.supabase.co` Fix & OG Logo — deployed live at `6d7f2f3` / `a5d48036-30b9-4d2e-bef9-c2fbda7e1661`)
+- **Deployed & verified live:** Commit `cbf1577` + `6d7f2f3` (`src/lib/public-config.functions.ts` + `__root.tsx` SSR loader injection of public Supabase URL/key). Live HTML verified `hasRuntimeEnv=True`, `hasRealSupabase=True`, `hasPlaceholder=False`, `hasNewOg=True`.
+- **Root Cause (historical):** Cloudflare Workers Git auto-build triggered on `git push` and overwrote our local `wrangler deploy` 52s later (`34e3632a...`). Because `.env` / `VITE_SUPABASE_URL` are not in Git, Vite baked `https://placeholder.supabase.co` into the browser bundle, breaking both Google OAuth and email/password login on `neo-cash-clone.sp2khb.workers.dev`.
 - **Permanent Fix (zero secrets in Git):**
   - `src/server.ts`: added `injectPublicSupabaseRuntimeConfig()` to inject ONLY the two public values (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, already configured on Cloudflare Worker runtime) into `window.__NEO_PUBLIC_ENV__` before `</head>` on `text/html` SSR responses.
   - `src/integrations/supabase/client.ts`: reads `window.__NEO_PUBLIC_ENV__` as a runtime fallback when `import.meta.env.VITE_SUPABASE_*` is absent at build time.
 - **Checks:** `npx tsc --noEmit` PASS (0 errors); targeted ESLint (`server.ts`, `client.ts`) PASS (0 errors, 0 warnings); `npm run build` PASS (SSR `2.20s`).
-- **Not pushed/deployed yet:** Awaiting explicit user confirmation to push & deploy both this fix and the new purple Neo OG logo.
 
 ## Latest checkpoint — 2026-12-20 (WhatsApp / Open Graph Link Preview Logo & Favicon Update — local only)
 - **Completed locally:**

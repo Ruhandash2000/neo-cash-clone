@@ -1739,6 +1739,22 @@ Finish Prompt 3 remediation and verification before Prompt 4. Update CODEX_HANDO
 
 ### Cloudflare Workers `placeholder.supabase.co` Root-Cause Fix & OG Logo Update (2026-12-20)
 - **Root cause:** Cloudflare Workers Git auto-build ran without `.env` / `VITE_SUPABASE_*` build vars and overwrote local `wrangler deploy`, baking `placeholder.supabase.co` into the client bundle and breaking Google & password login.
-- **Fix:** `src/server.ts` injects only public `SUPABASE_URL` & `SUPABASE_PUBLISHABLE_KEY` from Worker runtime env into `window.__NEO_PUBLIC_ENV__` on HTML responses, and `src/integrations/supabase/client.ts` reads it as runtime fallback (zero keys committed to Git). Also replaced `public/neo-og-logo.png` (`97.7 KB`) & `public/favicon.png` with the purple Neo logo.
-- **Verification:** `npx tsc --noEmit` PASS; targeted ESLint PASS (0 errors, 0 warnings); `npm run build` PASS (`2.20s`). Kept local pending user deploy confirmation.
+- **Fix:** `src/server.ts` injects only public `SUPABASE_URL` & `SUPABASE_PUBLISHABLE_KEY` from Worker runtime env into `window.__NEO_PUBLIC_ENV__` on HTML responses, and `src/integrations/supabase/client.ts` reads it as runtime fallback (zero keys committed to Git). Later added `src/lib/public-config.functions.ts` via `__root.tsx` SSR loader (commit `6d7f2f3`, live Version `a5d48036-30b9-4d2e-bef9-c2fbda7e1661`) because `@tanstack/react-start/server-entry` renders `__root.tsx` directly. Also replaced `public/neo-og-logo.png` (`97.7 KB`) & `public/favicon.png` with the purple Neo logo.
+- **Verification:** `npx tsc --noEmit` PASS; targeted ESLint PASS (0 errors, 0 warnings); `npm run build` PASS; live HTML verified (`hasRuntimeEnv=True`, `hasRealSupabase=True`, `hasPlaceholder=False`, `hasNewOg=True`).
 
+### PWA Install Popup Transparent Neo Logo & Glassmorphic Redesign (2026-12-20)
+- Added trimmed pure-transparent `public/neo-pwa-logo.png` (`256×181`, `34.1 KB`, zero background, alpha corners `0`).
+- Rebuilt `src/components/pwa/pwa-manager.tsx` to display the borderless floating transparent Neo logo (no box/background rectangle), cohesive deep violet-obsidian frosted glass card (`backdrop-filter: blur(22px)`), `Install Neo Cash AI` + `App` pill, matching violet gradient `Install App` CTA & glass `Not now` button, circular close button, safe-area inset, `Escape` dismissal, `appinstalled` auto-hide, SSR-safe iOS Safari hint, and matching offline toast.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `eslint src/components/pwa/pwa-manager.tsx` PASS (0 errors, 0 warnings); `npm run build` PASS (`2.27s`). Visual `beforeinstallprompt` check pending. Kept local (no `git push` or deploy).
+
+
+### Partial Payment Submit Button & Validation UX Fix (2026-12-21)
+- **Root cause:** Live Supabase schema & data were already healthy (no DB migration required): `submit_partial_application_v2` RPC and `partial_payment_applications.ai_rewritten_application` exist, and the user's draft (`c4bc69b4-14c6-4506-8020-8ce5a01c41c0`, `95%` signature match) had `guardian_phone: null` and likely empty `partialReason` form state. Clicking `Submit · Eligible for Auto Approval` failed client-side validation silently because `partialSubmitMsg` only rendered at the top of the scrolled modal (off-screen), with no toast, no field highlight, and no scroll/focus. Also the submit button label still checked `>= 90` instead of `>= 80`.
+- **Fix (`src/components/dashboard/student-panel.tsx`):**
+  - Added `toast.error` feedback (`sonner`), `noValidate`, `partialFieldErrors` red highlights + inline error text, and smooth `scrollIntoView` + focus to the first invalid field (`amount`, `guardianName`, `guardianPhone`, `reason`, `exceptionReason`).
+  - Added a live inline **readiness badge bar** (clickable to jump to missing fields) and inline `partialSubmitMsg` feedback banner right above the Cancel/Submit footer buttons, plus `<Loader2 className="animate-spin" /> Submitting…`.
+  - Auto-populates `partialReason` from verified `docVerificationResult.aiRewrittenApplication` when empty in `guardian_signature` mode (and falls back cleanly during submit).
+  - Updated button auto-approval label threshold from `>= 90` to `>= 80`.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); `npx eslint src/components/dashboard/student-panel.tsx --rule "prettier/prettier: off"` PASS (0 errors, 0 warnings); `npm run build` PASS (`2.94s`).
+- **Database:** No migration required; live user draft was NOT mutated.
+- **Deployment status:** Kept local (no `git push` or Cloudflare deploy per standing rule).

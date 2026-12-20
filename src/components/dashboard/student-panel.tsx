@@ -28,7 +28,8 @@
 
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { subscribeToDonations } from "@/lib/db";
@@ -317,6 +318,29 @@ export function StudentPanel({
   const [partialSubmitMsg, setPartialSubmitMsg] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
+  type PartialFieldErrorKey =
+    | "amount"
+    | "guardianName"
+    | "guardianPhone"
+    | "reason"
+    | "exceptionReason";
+  const [partialFieldErrors, setPartialFieldErrors] = useState<
+    Partial<Record<PartialFieldErrorKey, string>>
+  >({});
+  const clearPartialFieldError = (field: PartialFieldErrorKey) => {
+    setPartialFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+  const partialModalScrollRef = useRef<HTMLDivElement | null>(null);
+  const partialAmountInputRef = useRef<HTMLInputElement | null>(null);
+  const guardianNameInputRef = useRef<HTMLInputElement | null>(null);
+  const guardianPhoneInputRef = useRef<HTMLInputElement | null>(null);
+  const partialReasonInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const guardianExceptionReasonRef = useRef<HTMLTextAreaElement | null>(null);
 
   // ── Document Verification State ──────────────────────────────────────────────
   /** Result returned by DocumentUploadVerifier after real AI signature check. */
@@ -474,28 +498,83 @@ export function StudentPanel({
     return draft.application_id;
   };
 
+  const focusPartialField = (
+    field: "amount" | "guardianName" | "guardianPhone" | "reason" | "exceptionReason",
+  ) => {
+    const refMap = {
+      amount: partialAmountInputRef,
+      guardianName: guardianNameInputRef,
+      guardianPhone: guardianPhoneInputRef,
+      reason: partialReasonInputRef,
+      exceptionReason: guardianExceptionReasonRef,
+    };
+    const el = refMap[field].current;
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    window.setTimeout(() => {
+      try {
+        el.focus({ preventScroll: true });
+      } catch {
+        el.focus();
+      }
+    }, 180);
+  };
+
+  const handleDocVerified = (
+    result: import("@/lib/signature-verification.functions").SignatureVerificationResult | null,
+  ) => {
+    setDocVerificationResult(result);
+    if (result?.aiRewrittenApplication && result.aiRewrittenApplication.trim().length >= 10) {
+      setPartialReason((prev) =>
+        prev.trim().length >= 10 ? prev : result.aiRewrittenApplication!.trim(),
+      );
+      clearPartialFieldError("reason");
+    }
+  };
+
   const handlePartialSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPartialFee) return;
 
+    setPartialSubmitMsg(null);
+    const fieldErrors: Partial<
+      Record<"amount" | "guardianName" | "guardianPhone" | "reason" | "exceptionReason", string>
+    > = {};
+    let firstInvalidField:
+      | "amount"
+      | "guardianName"
+      | "guardianPhone"
+      | "reason"
+      | "exceptionReason"
+      | null = null;
+    const setFieldError = (
+      field: "amount" | "guardianName" | "guardianPhone" | "reason" | "exceptionReason",
+      message: string,
+    ) => {
+      fieldErrors[field] = message;
+      if (!firstInvalidField) firstInvalidField = field;
+    };
+
     if (!studentIdentityDocument) {
-      setPartialSubmitMsg({
-        ok: false,
-        text: "Upload your NID or birth registration in your profile first.",
-      });
+      const msg = "Upload your NID or birth registration in your profile first.";
+      setPartialSubmitMsg({ ok: false, text: msg });
+      toast.error(msg);
+      partialModalScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
-    if (!partialReason.trim() || partialReason.trim().length < 10) {
-      setPartialSubmitMsg({ ok: false, text: "Please explain why you need partial payment." });
-      return;
+
+    const requestedAmountNum = Number(partialRequestedAmount);
+    if (
+      !Number.isFinite(requestedAmountNum) ||
+      requestedAmountNum <= 0 ||
+      requestedAmountNum >= selectedPartialFee.amount
+    ) {
+      setFieldError(
+        "amount",
+        `Enter an amount between ৳1 and ${formatTaka(Math.max(1, selectedPartialFee.amount - 1), false)}.`,
+      );
     }
-    if (guardianApprovalMode === "admin_exception" && guardianExceptionReason.trim().length < 10) {
-      setPartialSubmitMsg({
-        ok: false,
-        text: "Explain why the guardian signature is unavailable.",
-      });
-      return;
-    }
+
     if (guardianApprovalMode === "guardian_signature") {
       if (
         !docVerificationResult?.ok ||
@@ -506,43 +585,88 @@ export function StudentPanel({
         !docVerificationResult.guardianIdDocId ||
         !docVerificationResult.applicationDocId
       ) {
-        setPartialSubmitMsg({
-          ok: false,
-          text: "The parent names, complete application, and signature must pass verification. Correct the documents or choose Admin review if a signature is unavailable.",
-        });
+        const msg =
+          "The parent names, complete application, and signature must pass verification. Correct the documents or choose Admin review if a signature is unavailable.";
+        setPartialSubmitMsg({ ok: false, text: msg });
+        toast.error(msg);
         return;
       }
-      if (!guardianName.trim() || !guardianPhone.trim()) {
-        setPartialSubmitMsg({ ok: false, text: "Enter the guardian name and phone number." });
-        return;
+      if (!guardianName.trim()) {
+        setFieldError("guardianName", "Enter the guardian's full name.");
       }
+      if (guardianPhone.trim().length < 6) {
+        setFieldError("guardianPhone", "Enter a valid guardian phone number.");
+      }
+    } else {
+      if (!guardianName.trim()) {
+        setFieldError("guardianName", "Enter the other guardian's full name.");
+      }
+      if (guardianPhone.trim().length < 6) {
+        setFieldError("guardianPhone", "Enter a valid guardian phone number.");
+      }
+      if (guardianExceptionReason.trim().length < 10) {
+        setFieldError(
+          "exceptionReason",
+          "Explain why the parent signature is unavailable (at least 10 characters).",
+        );
+      }
+    }
+
+    const aiSummary =
+      guardianApprovalMode === "guardian_signature"
+        ? (docVerificationResult?.aiRewrittenApplication?.trim() ?? "")
+        : "";
+    const resolvedBaseReason =
+      partialReason.trim().length >= 10
+        ? partialReason.trim()
+        : aiSummary.length >= 10
+          ? aiSummary
+          : partialReason.trim();
+    if (resolvedBaseReason.length < 10) {
+      setFieldError(
+        "reason",
+        "Please explain why you need partial payment (at least 10 characters).",
+      );
+    }
+
+    if (Object.keys(fieldErrors).length > 0) {
+      setPartialFieldErrors(fieldErrors);
+      const summaryMsg = firstInvalidField ? fieldErrors[firstInvalidField]! : "Check required fields above.";
+      setPartialSubmitMsg({ ok: false, text: summaryMsg });
+      toast.error(summaryMsg);
+      if (firstInvalidField) focusPartialField(firstInvalidField);
+      return;
+    }
+
+    setPartialFieldErrors({});
+    if (partialReason.trim().length < 10 && resolvedBaseReason.length >= 10) {
+      setPartialReason(resolvedBaseReason);
     }
 
     let appId = partialDraftId;
     const finalReason =
       guardianApprovalMode === "admin_exception"
-        ? `${partialReason.trim()}\n\nGuardian signature unavailable: ${guardianExceptionReason.trim()}`
-        : partialReason.trim();
+        ? `${resolvedBaseReason}\n\nGuardian signature unavailable: ${guardianExceptionReason.trim()}`
+        : resolvedBaseReason;
     if (!appId) {
       try {
         const draft = await createPartialDraft({
           data: {
             feeId: selectedPartialFee.id,
-            requestedAmount: Number(partialRequestedAmount),
+            requestedAmount: requestedAmountNum,
             reason: finalReason,
             hardshipStatement: finalReason,
-            guardianName: guardianApprovalMode === "guardian_signature" ? guardianName.trim() : "",
-            guardianPhone:
-              guardianApprovalMode === "guardian_signature" ? guardianPhone.trim() : "",
+            guardianName: guardianName.trim(),
+            guardianPhone: guardianPhone.trim(),
           },
         });
         appId = draft.application_id;
         setPartialDraftId(appId);
       } catch (error) {
-        setPartialSubmitMsg({
-          ok: false,
-          text: error instanceof Error ? error.message : "Could not start the application.",
-        });
+        const msg =
+          error instanceof Error ? error.message : "Could not start the application.";
+        setPartialSubmitMsg({ ok: false, text: msg });
+        toast.error(msg);
         return;
       }
     }
@@ -550,7 +674,7 @@ export function StudentPanel({
     submitPartial(
       {
         appId,
-        requestedAmount: Number(partialRequestedAmount),
+        requestedAmount: requestedAmountNum,
         reason: finalReason,
         guardianName: guardianName.trim(),
         guardianPhone: guardianPhone.trim(),
@@ -577,6 +701,7 @@ export function StudentPanel({
             ? `Approved automatically after a ${docVerificationResult?.similarityScore?.toFixed(0)}% signature match and verified parent names and application. Pay the remaining balance by ${result.deadline}.`
             : "Application sent to your institution Admin for review.";
           setPartialSubmitMsg({ ok: true, text: msg });
+          setPartialFieldErrors({});
           setPartialReason("");
           setGuardianExceptionReason("");
           setOtherGuardianDocId("");
@@ -586,7 +711,7 @@ export function StudentPanel({
           window.setTimeout(() => {
             setSelectedPartialFee(null);
             setPartialSubmitMsg(null);
-          }, 5000);
+          }, 4000);
         },
         onError: (error) => {
           setPartialSubmitMsg({ ok: false, text: error.message });
@@ -4861,11 +4986,13 @@ export function StudentPanel({
             if (e.target === e.currentTarget) {
               setSelectedPartialFee(null);
               setPartialSubmitMsg(null);
+              setPartialFieldErrors({});
               setDocVerificationResult(null);
             }
           }}
         >
           <div
+            ref={partialModalScrollRef}
             className="ms-modal"
             style={{ maxWidth: "640px", maxHeight: "90vh", overflowY: "auto" }}
           >
@@ -4896,6 +5023,7 @@ export function StudentPanel({
                 onClick={() => {
                   setSelectedPartialFee(null);
                   setPartialSubmitMsg(null);
+                  setPartialFieldErrors({});
                   setDocVerificationResult(null);
                 }}
                 style={{
@@ -4935,6 +5063,7 @@ export function StudentPanel({
 
             <form
               onSubmit={handlePartialSubmit}
+              noValidate
               style={{ display: "flex", flexDirection: "column", gap: "14px" }}
             >
               {/* Phase 47: Profile-only NID check (no upload directly inside modal) */}
@@ -5066,16 +5195,26 @@ export function StudentPanel({
                     Requested Amount (৳)
                   </label>
                   <input
+                    ref={partialAmountInputRef}
                     type="number"
                     min={100}
                     max={selectedPartialFee.amount - 100}
                     value={partialRequestedAmount}
-                    onChange={(e) => setPartialRequestedAmount(Number(e.target.value))}
+                    onChange={(e) => {
+                      setPartialRequestedAmount(Number(e.target.value));
+                      if (partialFieldErrors.amount) {
+                        clearPartialFieldError("amount");
+                      }
+                    }}
                     style={{
                       width: "100%",
                       padding: "9px 12px",
-                      background: "var(--theme-color-50)",
-                      border: "1px solid rgba(196,154,108,0.4)",
+                      background: partialFieldErrors.amount
+                        ? "rgba(185,28,28,0.05)"
+                        : "var(--theme-color-50)",
+                      border: partialFieldErrors.amount
+                        ? "1.5px solid #B91C1C"
+                        : "1px solid rgba(196,154,108,0.4)",
                       borderRadius: "10px",
                       color: "#241A14",
                       outline: "none",
@@ -5083,6 +5222,19 @@ export function StudentPanel({
                       boxSizing: "border-box",
                     }}
                   />
+                  {partialFieldErrors.amount && (
+                    <p
+                      role="alert"
+                      style={{
+                        margin: "4px 0 0",
+                        fontSize: "0.73rem",
+                        fontWeight: 700,
+                        color: "#B91C1C",
+                      }}
+                    >
+                      {partialFieldErrors.amount}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label
@@ -5235,11 +5387,15 @@ export function StudentPanel({
                       Selected {guardianRelation === "father" ? "Father" : "Mother"} Name
                     </label>
                     <input
+                      ref={guardianNameInputRef}
                       type="text"
                       value={guardianName}
                       onChange={(event) => {
                         setGuardianName(event.target.value);
                         setDocVerificationResult(null);
+                        if (partialFieldErrors.guardianName) {
+                          clearPartialFieldError("guardianName");
+                        }
                       }}
                       readOnly={Boolean(
                         guardianRelation === "father"
@@ -5251,14 +5407,31 @@ export function StudentPanel({
                       style={{
                         width: "100%",
                         padding: "9px 12px",
-                        background: "var(--theme-color-50)",
-                        border: "1px solid rgba(196,154,108,.4)",
+                        background: partialFieldErrors.guardianName
+                          ? "rgba(185,28,28,0.05)"
+                          : "var(--theme-color-50)",
+                        border: partialFieldErrors.guardianName
+                          ? "1.5px solid #B91C1C"
+                          : "1px solid rgba(196,154,108,.4)",
                         borderRadius: 10,
                         color: "#241A14",
                         fontWeight: 700,
                         boxSizing: "border-box",
                       }}
                     />
+                    {partialFieldErrors.guardianName && (
+                      <p
+                        role="alert"
+                        style={{
+                          margin: "4px 0 0",
+                          fontSize: "0.73rem",
+                          fontWeight: 700,
+                          color: "#B91C1C",
+                        }}
+                      >
+                        {partialFieldErrors.guardianName}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label
@@ -5272,21 +5445,44 @@ export function StudentPanel({
                       Guardian Phone <span style={{ color: "var(--theme-color-900)" }}>*</span>
                     </label>
                     <input
+                      ref={guardianPhoneInputRef}
                       type="tel"
                       value={guardianPhone}
-                      onChange={(event) => setGuardianPhone(event.target.value)}
+                      onChange={(event) => {
+                        setGuardianPhone(event.target.value);
+                        if (partialFieldErrors.guardianPhone) {
+                          clearPartialFieldError("guardianPhone");
+                        }
+                      }}
                       maxLength={40}
                       placeholder="+880 1X-XXXXXXXX"
                       style={{
                         width: "100%",
                         padding: "9px 12px",
-                        background: "var(--theme-color-50)",
-                        border: "1px solid rgba(196,154,108,.4)",
+                        background: partialFieldErrors.guardianPhone
+                          ? "rgba(185,28,28,0.05)"
+                          : "var(--theme-color-50)",
+                        border: partialFieldErrors.guardianPhone
+                          ? "1.5px solid #B91C1C"
+                          : "1px solid rgba(196,154,108,.4)",
                         borderRadius: 10,
                         color: "#241A14",
                         boxSizing: "border-box",
                       }}
                     />
+                    {partialFieldErrors.guardianPhone && (
+                      <p
+                        role="alert"
+                        style={{
+                          margin: "4px 0 0",
+                          fontSize: "0.73rem",
+                          fontWeight: 700,
+                          color: "#B91C1C",
+                        }}
+                      >
+                        {partialFieldErrors.guardianPhone}
+                      </p>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -5304,21 +5500,44 @@ export function StudentPanel({
                         Other Guardian Name <span style={{ color: "#B91C1C" }}>*</span>
                       </label>
                       <input
+                        ref={guardianNameInputRef}
                         type="text"
                         value={guardianName}
-                        onChange={(event) => setGuardianName(event.target.value)}
+                        onChange={(event) => {
+                          setGuardianName(event.target.value);
+                          if (partialFieldErrors.guardianName) {
+                            clearPartialFieldError("guardianName");
+                          }
+                        }}
                         maxLength={160}
                         placeholder="Full name"
                         style={{
                           width: "100%",
                           padding: "9px 12px",
-                          background: "var(--theme-color-50)",
-                          border: "1px solid rgba(196,154,108,.4)",
+                          background: partialFieldErrors.guardianName
+                            ? "rgba(185,28,28,0.05)"
+                            : "var(--theme-color-50)",
+                          border: partialFieldErrors.guardianName
+                            ? "1.5px solid #B91C1C"
+                            : "1px solid rgba(196,154,108,.4)",
                           borderRadius: 10,
                           color: "#241A14",
                           boxSizing: "border-box",
                         }}
                       />
+                      {partialFieldErrors.guardianName && (
+                        <p
+                          role="alert"
+                          style={{
+                            margin: "4px 0 0",
+                            fontSize: "0.73rem",
+                            fontWeight: 700,
+                            color: "#B91C1C",
+                          }}
+                        >
+                          {partialFieldErrors.guardianName}
+                        </p>
+                      )}
                     </div>
                     <div>
                       <label
@@ -5332,21 +5551,44 @@ export function StudentPanel({
                         Guardian Phone <span style={{ color: "#B91C1C" }}>*</span>
                       </label>
                       <input
+                        ref={guardianPhoneInputRef}
                         type="tel"
                         value={guardianPhone}
-                        onChange={(event) => setGuardianPhone(event.target.value)}
+                        onChange={(event) => {
+                          setGuardianPhone(event.target.value);
+                          if (partialFieldErrors.guardianPhone) {
+                            clearPartialFieldError("guardianPhone");
+                          }
+                        }}
                         maxLength={40}
                         placeholder="+880 1X-XXXXXXXX"
                         style={{
                           width: "100%",
                           padding: "9px 12px",
-                          background: "var(--theme-color-50)",
-                          border: "1px solid rgba(196,154,108,.4)",
+                          background: partialFieldErrors.guardianPhone
+                            ? "rgba(185,28,28,0.05)"
+                            : "var(--theme-color-50)",
+                          border: partialFieldErrors.guardianPhone
+                            ? "1.5px solid #B91C1C"
+                            : "1px solid rgba(196,154,108,.4)",
                           borderRadius: 10,
                           color: "#241A14",
                           boxSizing: "border-box",
                         }}
                       />
+                      {partialFieldErrors.guardianPhone && (
+                        <p
+                          role="alert"
+                          style={{
+                            margin: "4px 0 0",
+                            fontSize: "0.73rem",
+                            fontWeight: 700,
+                            color: "#B91C1C",
+                          }}
+                        >
+                          {partialFieldErrors.guardianPhone}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div>
@@ -5361,22 +5603,45 @@ export function StudentPanel({
                       Why are parents unavailable? <span style={{ color: "#B91C1C" }}>*</span>
                     </label>
                     <textarea
+                      ref={guardianExceptionReasonRef}
                       rows={2}
                       value={guardianExceptionReason}
-                      onChange={(event) => setGuardianExceptionReason(event.target.value)}
+                      onChange={(event) => {
+                        setGuardianExceptionReason(event.target.value);
+                        if (partialFieldErrors.exceptionReason) {
+                          clearPartialFieldError("exceptionReason");
+                        }
+                      }}
                       maxLength={500}
                       placeholder="Explain why father/mother cannot sign. Admin will review your document."
                       style={{
                         width: "100%",
                         padding: "9px 12px",
-                        background: "var(--theme-color-50)",
-                        border: "1px solid rgba(196,154,108,.4)",
+                        background: partialFieldErrors.exceptionReason
+                          ? "rgba(185,28,28,0.05)"
+                          : "var(--theme-color-50)",
+                        border: partialFieldErrors.exceptionReason
+                          ? "1.5px solid #B91C1C"
+                          : "1px solid rgba(196,154,108,.4)",
                         borderRadius: 10,
                         color: "#241A14",
                         resize: "vertical",
                         boxSizing: "border-box",
                       }}
                     />
+                    {partialFieldErrors.exceptionReason && (
+                      <p
+                        role="alert"
+                        style={{
+                          margin: "4px 0 0",
+                          fontSize: "0.73rem",
+                          fontWeight: 700,
+                          color: "#B91C1C",
+                        }}
+                      >
+                        {partialFieldErrors.exceptionReason}
+                      </p>
+                    )}
                   </div>
                   <label
                     style={{
@@ -5430,16 +5695,26 @@ export function StudentPanel({
                   Reason for Request <span style={{ color: "var(--theme-color-900)" }}>*</span>
                 </label>
                 <textarea
+                  ref={partialReasonInputRef}
                   rows={2}
                   value={partialReason}
-                  onChange={(e) => setPartialReason(e.target.value)}
+                  onChange={(e) => {
+                    setPartialReason(e.target.value);
+                    if (partialFieldErrors.reason) {
+                      clearPartialFieldError("reason");
+                    }
+                  }}
                   maxLength={1400}
                   placeholder="Describe your temporary financial situation clearly..."
                   style={{
                     width: "100%",
                     padding: "9px 12px",
-                    background: "var(--theme-color-50)",
-                    border: "1px solid rgba(196,154,108,0.4)",
+                    background: partialFieldErrors.reason
+                      ? "rgba(185,28,28,0.05)"
+                      : "var(--theme-color-50)",
+                    border: partialFieldErrors.reason
+                      ? "1.5px solid #B91C1C"
+                      : "1px solid rgba(196,154,108,0.4)",
                     borderRadius: "10px",
                     color: "#241A14",
                     outline: "none",
@@ -5448,6 +5723,19 @@ export function StudentPanel({
                     boxSizing: "border-box",
                   }}
                 />
+                {partialFieldErrors.reason && (
+                  <p
+                    role="alert"
+                    style={{
+                      margin: "4px 0 0",
+                      fontSize: "0.73rem",
+                      fontWeight: 700,
+                      color: "#B91C1C",
+                    }}
+                  >
+                    {partialFieldErrors.reason}
+                  </p>
+                )}
               </div>
 
               {(() => {
@@ -5632,7 +5920,7 @@ export function StudentPanel({
                     studentIdentityDocId={studentIdentityDocument.id}
                     guardianRelation={guardianRelation}
                     guardianName={guardianName}
-                    onVerified={setDocVerificationResult}
+                    onVerified={handleDocVerified}
                   />
                 ) : null
               ) : (
@@ -5678,78 +5966,223 @@ export function StudentPanel({
                 </div>
               )}
 
-              {/* Footer actions */}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "flex-end",
-                  gap: "10px",
-                  paddingTop: "4px",
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedPartialFee(null);
-                    setPartialSubmitMsg(null);
-                    setDocVerificationResult(null);
-                    setPartialDraftId("");
-                  }}
-                  style={{
-                    background: "var(--theme-color-50)",
-                    color: "#241A14",
-                    border: "1px solid rgba(196,154,108,0.3)",
-                    padding: "10px 18px",
-                    borderRadius: "10px",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  Cancel
-                </button>
-                {(() => {
-                  const verPassed =
-                    !!studentIdentityDocument &&
-                    (guardianApprovalMode === "admin_exception" ||
-                      (docVerificationResult?.ok === true &&
-                        docVerificationResult.guardianRelationMatched === true &&
-                        docVerificationResult.guardianNameMatched === true &&
-                        docVerificationResult.applicationFormValid === true &&
-                        (docVerificationResult.similarityScore ?? 0) >= 50));
-                  return (
-                    <button
-                      type="submit"
-                      disabled={!verPassed || isSubmittingPartial}
+              {/* Inline Submission Readiness & Feedback (always visible above Submit) */}
+              {(() => {
+                const aiSummaryReady =
+                  guardianApprovalMode === "guardian_signature" &&
+                  (docVerificationResult?.aiRewrittenApplication?.trim().length ?? 0) >= 10;
+                const amountReady =
+                  Number.isFinite(Number(partialRequestedAmount)) &&
+                  Number(partialRequestedAmount) > 0 &&
+                  Number(partialRequestedAmount) < selectedPartialFee.amount;
+                const phoneReady = guardianPhone.trim().length >= 6;
+                const nameReady = guardianName.trim().length > 0;
+                const reasonReady = partialReason.trim().length >= 10 || aiSummaryReady;
+                const exceptionReady =
+                  guardianApprovalMode !== "admin_exception" ||
+                  guardianExceptionReason.trim().length >= 10;
+                const verPassed =
+                  !!studentIdentityDocument &&
+                  (guardianApprovalMode === "admin_exception" ||
+                    (docVerificationResult?.ok === true &&
+                      docVerificationResult.guardianRelationMatched === true &&
+                      docVerificationResult.guardianNameMatched === true &&
+                      docVerificationResult.applicationFormValid === true &&
+                      (docVerificationResult.similarityScore ?? 0) >= 50));
+
+                const checks: Array<{
+                  key: string;
+                  label: string;
+                  ok: boolean;
+                  jumpTo?: "amount" | "guardianName" | "guardianPhone" | "reason" | "exceptionReason";
+                }> = [
+                  { key: "nid", label: "Profile NID", ok: !!studentIdentityDocument },
+                  { key: "amount", label: "Valid Amount", ok: amountReady, jumpTo: "amount" },
+                  { key: "name", label: "Guardian Name", ok: nameReady, jumpTo: "guardianName" },
+                  { key: "phone", label: "Guardian Phone", ok: phoneReady, jumpTo: "guardianPhone" },
+                  { key: "reason", label: "Reason", ok: reasonReady, jumpTo: "reason" },
+                  ...(guardianApprovalMode === "admin_exception"
+                    ? [
+                        {
+                          key: "exc",
+                          label: "Exception Note",
+                          ok: exceptionReady,
+                          jumpTo: "exceptionReason" as const,
+                        },
+                      ]
+                    : [
+                        {
+                          key: "ai",
+                          label: verPassed
+                            ? `AI Match ${verificationScore.toFixed(0)}%`
+                            : "AI Verification",
+                          ok: verPassed,
+                        },
+                      ]),
+                ];
+                const allReady = checks.every((c) => c.ok);
+                const missingChecks = checks.filter((c) => !c.ok);
+
+                return (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                    <div
                       style={{
-                        background: !verPassed
-                          ? "rgba(196,154,108,0.3)"
-                          : "linear-gradient(135deg, var(--theme-color-900), var(--theme-color-500))",
-                        color: !verPassed ? "#8C7A6A" : "#FFFFFF",
-                        padding: "11px 22px",
-                        borderRadius: "10px",
-                        fontWeight: 700,
-                        border: "none",
-                        cursor: !verPassed || isSubmittingPartial ? "not-allowed" : "pointer",
-                        transition: "all 0.2s",
                         display: "flex",
-                        alignItems: "center",
+                        flexWrap: "wrap",
                         gap: "6px",
-                        boxShadow: verPassed ? "0 4px 14px rgba(211, 84, 0, 0.25)" : "none",
+                        alignItems: "center",
+                        padding: "9px 12px",
+                        borderRadius: "10px",
+                        border: allReady
+                          ? "1px solid rgba(4,120,87,0.25)"
+                          : "1px solid rgba(217,119,6,0.28)",
+                        background: allReady ? "rgba(4,120,87,0.05)" : "rgba(245,158,11,0.07)",
                       }}
                     >
-                      {isSubmittingPartial
-                        ? "Submitting…"
-                        : !verPassed
-                          ? "Complete Required Verification First"
-                          : guardianApprovalMode === "admin_exception"
-                            ? "Send Written Request to Admin"
-                            : (docVerificationResult?.similarityScore ?? 0) >= 90
-                              ? "Submit · Eligible for Auto Approval"
-                              : "Submit for Admin Review"}
-                    </button>
-                  );
-                })()}
-              </div>
+                      {checks.map((check) => {
+                        const isClickable = !check.ok && Boolean(check.jumpTo);
+                        return (
+                          <button
+                            key={check.key}
+                            type="button"
+                            disabled={!isClickable}
+                            onClick={() => {
+                              if (check.jumpTo) focusPartialField(check.jumpTo);
+                            }}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              fontSize: "0.72rem",
+                              fontWeight: 700,
+                              padding: "3px 8px",
+                              borderRadius: "999px",
+                              border: check.ok
+                                ? "1px solid rgba(4,120,87,0.25)"
+                                : "1px solid rgba(185,28,28,0.3)",
+                              background: check.ok
+                                ? "rgba(4,120,87,0.1)"
+                                : "rgba(185,28,28,0.08)",
+                              color: check.ok ? "#047857" : "#B91C1C",
+                              cursor: isClickable ? "pointer" : "default",
+                            }}
+                          >
+                            {check.ok ? <CheckCircle2 size={12} /> : <AlertCircle size={12} />}
+                            {check.label}
+                          </button>
+                        );
+                      })}
+                      {!allReady && missingChecks.length > 0 && (
+                        <span
+                          style={{
+                            fontSize: "0.72rem",
+                            color: "#92400E",
+                            fontWeight: 600,
+                            marginLeft: "auto",
+                          }}
+                        >
+                          Tap missing badge to jump
+                        </span>
+                      )}
+                    </div>
+
+                    {partialSubmitMsg && (
+                      <div
+                        role={partialSubmitMsg.ok ? "status" : "alert"}
+                        style={{
+                          padding: "11px 14px",
+                          borderRadius: "10px",
+                          fontSize: "0.84rem",
+                          fontWeight: 600,
+                          background: partialSubmitMsg.ok
+                            ? "rgba(16,185,129,0.1)"
+                            : "rgba(185,28,28,0.09)",
+                          border: `1px solid ${partialSubmitMsg.ok ? "rgba(16,185,129,0.32)" : "rgba(185,28,28,0.28)"}`,
+                          color: partialSubmitMsg.ok ? "#047857" : "#B91C1C",
+                          display: "flex",
+                          alignItems: "flex-start",
+                          gap: "8px",
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        {partialSubmitMsg.ok ? (
+                          <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                        ) : (
+                          <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                        )}
+                        <span>{partialSubmitMsg.text}</span>
+                      </div>
+                    )}
+
+                    {/* Footer actions */}
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "flex-end",
+                        gap: "10px",
+                        paddingTop: "2px",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedPartialFee(null);
+                          setPartialSubmitMsg(null);
+                          setPartialFieldErrors({});
+                          setDocVerificationResult(null);
+                          setPartialDraftId("");
+                        }}
+                        style={{
+                          background: "var(--theme-color-50)",
+                          color: "#241A14",
+                          border: "1px solid rgba(196,154,108,0.3)",
+                          padding: "10px 18px",
+                          borderRadius: "10px",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={!verPassed || isSubmittingPartial}
+                        style={{
+                          background: !verPassed
+                            ? "rgba(196,154,108,0.3)"
+                            : "linear-gradient(135deg, var(--theme-color-900), var(--theme-color-500))",
+                          color: !verPassed ? "#8C7A6A" : "#FFFFFF",
+                          padding: "11px 22px",
+                          borderRadius: "10px",
+                          fontWeight: 700,
+                          border: "none",
+                          cursor: !verPassed || isSubmittingPartial ? "not-allowed" : "pointer",
+                          transition: "all 0.2s",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "7px",
+                          boxShadow: verPassed ? "0 4px 14px rgba(211, 84, 0, 0.25)" : "none",
+                        }}
+                      >
+                        {isSubmittingPartial ? (
+                          <>
+                            <Loader2 size={15} className="animate-spin" />
+                            Submitting…
+                          </>
+                        ) : !verPassed ? (
+                          "Complete Required Verification First"
+                        ) : guardianApprovalMode === "admin_exception" ? (
+                          "Send Written Request to Admin"
+                        ) : (docVerificationResult?.similarityScore ?? 0) >= 80 ? (
+                          "Submit · Eligible for Auto Approval"
+                        ) : (
+                          "Submit for Admin Review"
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </form>
           </div>
         </div>
