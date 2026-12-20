@@ -1,4 +1,20 @@
-## Latest checkpoint — 2026-12-21 (End-to-End Biometric Fingerprint / WebAuthn Passkey Overhaul — local only)
+## Latest checkpoint — 2026-12-21 (Notification Bell Red Blink + Floating Neo Orb & Messenger Active Rail Fixes — local only)
+- **Completed locally (since deployed `42f9921` / `161492fe-8821-416c-a696-360925b8f30c`):**
+  - `src/components/notifications/notification-bell.tsx`: matching red blinking halo (`notifBellRedBlink`), gentle bell ring (`notifBellRing`), pulsing badge (`notifBadgePulse`), `data-no-water="true"` + `overflow: "visible"`, clean corner badge positioning (`-6px, -6px`), glassmorphic `20px` popover, header bell badge & crimson `X new` pill (`prefers-reduced-motion` safe).
+  - `src/components/ai/floating-ai.tsx`: `data-no-water="true"` + `overflow: "visible"`, unclipped pulsing `UnreadBadge`, full-orb red blink animation (`neo-orb-alert-blink`), per-satellite alert highlight, `onRequestOpen` wired from Messenger toast.
+  - `src/components/chat/neo-campus-messenger.tsx`: Active Status rail `<`/`>` arrows, mouse wheel horizontal scroll, drag-to-scroll, thin hover scrollbar, no 14-peer cap, `Open Chat` toast action, red-tinted unread chat rows with count pills, fixed `"8th Semester Sem"`.
+- **Checks:** `npx tsc --noEmit` PASS (0 errors); targeted ESLint PASS (0 errors on `notification-bell.tsx`; 0 errors/2 warnings on orb+messenger); `npm run build` PASS (`2.22s`).
+- **Not pushed/deployed:** Kept local until user asks to push/deploy.
+
+## Previous checkpoint — 2026-12-21 (End-to-End Biometric Fingerprint / WebAuthn Passkey Overhaul — deployed `42f9921` / `161492fe-8821-416c-a696-360925b8f30c`)
+- **Root causes:** Global `.dash-midnight button` water-ripple rule (`overflow: hidden`) clipped the floating Neo orb's red badge & labels; Messenger's horizontal Active Status rail hid scrollbars with no wheel/drag/arrow navigation and capped at 14 peers.
+- **Completed locally:**
+  - `src/components/ai/floating-ai.tsx`: `data-no-water="true"` + `overflow: "visible"` on hub & both satellites, unclipped pulsing `UnreadBadge`, full-orb red blink animation (`neo-orb-alert-blink`) when `totalUnread > 0`, per-satellite blinking + `new` label when expanded, `onRequestOpen` wired from Messenger toast.
+  - `src/components/chat/neo-campus-messenger.tsx`: horizontal Active Status rail now supports Left/Right `<`/`>` chevron arrows, mouse wheel vertical-to-horizontal scroll, click-and-drag scroll (6px click threshold), thin hover scrollbar, and full peer list (no 14-item cap). Added `peersRef` + `Open Chat` toast action, red-tinted unread chat rows with count pills, and fixed `"8th Semester Sem"` label duplication.
+- **Checks:** `npx tsc --noEmit` PASS (0 errors); ESLint PASS (0 errors, 2 warnings); `npm run build` PASS (`2.17s`).
+- **Not pushed/deployed:** Kept local per standing rule (prior commit `42f9921` is deployed live on Cloudflare Version `161492fe-8821-416c-a696-360925b8f30c`).
+
+## Previous checkpoint — 2026-12-21 (End-to-End Biometric Fingerprint / WebAuthn Passkey Overhaul — deployed `42f9921` / `161492fe-8821-416c-a696-360925b8f30c`)
 - **Live DB audit (NO migration required):** Verified `webauthn_credentials` & `webauthn_challenges` exist with RLS; Cloudflare secrets include `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `PUBLIC_APP_URL`. Observed 1 valid registered credential (`singleDevice`, `internal`, `counter: 0`, `last_used_at: null`).
 - **Completed locally:**
   - New `src/lib/webauthn-helpers.ts`: pure Web-Standard `bytesToBase64Url`, `base64UrlToBytes`, `encodeUserHandle`, `resolveRelyingParty` (proxy/localhost/Cloudflare safe, rejects spoofed Origin), `isDuplicateCredentialError`.

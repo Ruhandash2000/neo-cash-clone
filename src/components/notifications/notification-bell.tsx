@@ -395,43 +395,72 @@ export function NotificationBell({ userId }: Props) {
       {/* Bell trigger */}
       <button
         type="button"
+        data-no-water="true"
+        className={unreadCount > 0 && !open ? "neo-notif-bell-blink" : undefined}
         onClick={handleOpen}
         style={{
           position: "relative",
-          width: 38,
-          height: 38,
-          borderRadius: "10px",
-          border: open ? "1px solid var(--theme-color-500, rgba(211,84,0,0.35))" : "1px solid transparent",
-          background: open ? "var(--theme-transparent, rgba(211,84,0,0.12))" : "rgba(196,154,108,0.1)",
+          width: 40,
+          height: 40,
+          borderRadius: "12px",
+          overflow: "visible",
+          border:
+            unreadCount > 0 && !open
+              ? "1.5px solid #DC2626"
+              : open
+                ? "1.5px solid var(--theme-color-500, rgba(211,84,0,0.45))"
+                : "1px solid var(--ms-border, rgba(196,154,108,0.28))",
+          background:
+            unreadCount > 0 && !open
+              ? "rgba(220, 38, 38, 0.14)"
+              : open
+                ? "var(--theme-transparent, rgba(211,84,0,0.14))"
+                : "var(--ms-surface-muted, rgba(196,154,108,0.1))",
           cursor: "pointer",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          transition: "all 0.15s ease",
+          transition: "all 0.2s ease",
         }}
         aria-label={`Notifications (${unreadCount} unread)`}
       >
-        <Bell size={18} style={{ color: open ? "var(--theme-color-900, #D35400)" : "#66564A" }} />
+        <Bell
+          size={18}
+          className={unreadCount > 0 && !open ? "neo-notif-bell-icon-ring" : undefined}
+          style={{
+            color:
+              unreadCount > 0 && !open
+                ? "#EF4444"
+                : open
+                  ? "var(--theme-color-900, #D35400)"
+                  : "var(--ms-text-muted, #66564A)",
+            transition: "color 0.2s ease",
+          }}
+        />
         {unreadCount > 0 && (
           <span
+            className="neo-notif-badge-pulse"
             style={{
               position: "absolute",
-              top: 3,
-              right: 3,
-              minWidth: 17,
-              height: 17,
+              top: "-6px",
+              right: "-6px",
+              minWidth: 20,
+              height: 20,
               borderRadius: "999px",
-              background: "var(--theme-color-900, #D35400)",
+              background: "linear-gradient(135deg, #EF4444, #DC2626)",
               color: "#fff",
-              fontSize: "0.6rem",
+              fontSize: "0.64rem",
               fontWeight: 800,
               fontVariantNumeric: "tabular-nums",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              padding: "0 4px",
-              border: "2px solid #fff",
-              animation: "notifPulse 2.4s ease infinite",
+              padding: "0 5px",
+              border: "2px solid var(--ms-surface, #FFFFFF)",
+              boxShadow: "0 3px 10px rgba(220, 38, 38, 0.55)",
+              lineHeight: 1,
+              zIndex: 5,
+              pointerEvents: "none",
             }}
           >
             {unreadCount > 99 ? "99+" : unreadCount}
@@ -451,9 +480,12 @@ export function NotificationBell({ userId }: Props) {
             width: "min(388px, calc(100vw - 24px))",
             maxHeight: "520px",
             background: "var(--ms-surface, #FFFFFF)",
-            borderRadius: "18px",
+            borderRadius: "20px",
             border: "1px solid var(--ms-border, rgba(196, 154, 108, 0.28))",
-            boxShadow: "0 18px 48px -12px rgba(24, 18, 14, 0.22), 0 4px 12px rgba(24, 18, 14, 0.06)",
+            boxShadow:
+              "0 22px 54px -14px rgba(15, 10, 6, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.04) inset",
+            backdropFilter: "blur(18px)",
+            WebkitBackdropFilter: "blur(18px)",
             zIndex: 9999,
             display: "flex",
             flexDirection: "column",
@@ -476,6 +508,20 @@ export function NotificationBell({ userId }: Props) {
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <span
                 style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: "9px",
+                  background: unreadCount > 0 ? "rgba(220, 38, 38, 0.12)" : "var(--theme-transparent, rgba(211, 84, 0, 0.1))",
+                  display: "grid",
+                  placeItems: "center",
+                  color: unreadCount > 0 ? "#DC2626" : "var(--theme-color-900, #D35400)",
+                  flexShrink: 0,
+                }}
+              >
+                <Bell size={14} />
+              </span>
+              <span
+                style={{
                   fontWeight: 800,
                   fontSize: "0.96rem",
                   color: "var(--ms-text-main, #1C140E)",
@@ -487,13 +533,14 @@ export function NotificationBell({ userId }: Props) {
               {unreadCount > 0 && (
                 <span
                   style={{
-                    background: "var(--theme-color-900, #D35400)",
+                    background: "linear-gradient(135deg, #EF4444, #DC2626)",
                     color: "#fff",
                     borderRadius: "999px",
                     padding: "2px 8px",
                     fontSize: "0.68rem",
                     fontWeight: 800,
                     fontVariantNumeric: "tabular-nums",
+                    boxShadow: "0 2px 8px rgba(220, 38, 38, 0.35)",
                   }}
                 >
                   {unreadCount} new
@@ -879,11 +926,48 @@ export function NotificationBell({ userId }: Props) {
           from { opacity: 0; transform: translateY(-6px) scale(0.98); }
           to { opacity: 1; transform: translateY(0) scale(1); }
         }
-        @keyframes notifPulse {
-          0%, 100% { transform: scale(1); }
-          50% { transform: scale(1.1); }
+        @keyframes notifBellRedBlink {
+          0%, 100% {
+            box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.72), 0 4px 16px rgba(220, 38, 38, 0.38);
+            background-color: rgba(220, 38, 38, 0.14);
+            border-color: #DC2626;
+          }
+          50% {
+            box-shadow: 0 0 0 9px rgba(220, 38, 38, 0), 0 6px 22px rgba(239, 68, 68, 0.65);
+            background-color: rgba(239, 68, 68, 0.28);
+            border-color: #EF4444;
+          }
         }
-        .neo-notif-item { transition: background 120ms ease; }
+        @keyframes notifBadgePulse {
+          0%, 100% { transform: scale(1); }
+          50% { transform: scale(1.12); }
+        }
+        @keyframes notifBellRing {
+          0%, 62%, 100% { transform: rotate(0deg); }
+          68% { transform: rotate(12deg); }
+          74% { transform: rotate(-11deg); }
+          80% { transform: rotate(8deg); }
+          86% { transform: rotate(-6deg); }
+          92% { transform: rotate(0deg); }
+        }
+        .neo-notif-bell-blink {
+          animation: notifBellRedBlink 1.25s ease-in-out infinite !important;
+        }
+        .neo-notif-badge-pulse {
+          animation: notifBadgePulse 1.25s ease-in-out infinite;
+        }
+        .neo-notif-bell-icon-ring {
+          transform-origin: 50% 18%;
+          animation: notifBellRing 2.6s ease-in-out infinite;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .neo-notif-bell-blink,
+          .neo-notif-badge-pulse,
+          .neo-notif-bell-icon-ring {
+            animation: none !important;
+          }
+        }
+        .neo-notif-item { transition: background 140ms ease; }
         .neo-notif-item:hover { background: rgba(196, 154, 108, 0.09) !important; }
         .neo-notif-scroll { scrollbar-width: thin; scrollbar-color: rgba(154, 139, 126, 0.35) transparent; }
         .neo-notif-scroll::-webkit-scrollbar { width: 5px; }

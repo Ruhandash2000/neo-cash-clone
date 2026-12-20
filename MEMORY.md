@@ -1781,3 +1781,21 @@ Finish Prompt 3 remediation and verification before Prompt 4. Update CODEX_HANDO
   5. **Device Management UI (`src/components/dashboard/account-profile-screen.tsx`):** Stopped falsely disabling registration when `platformAuthenticatorIsAvailable()` is `false`, added **Other Passkey / Phone** fallback button, live registered passkeys list (type, added date, last used date) with working **Remove** buttons, and domain-binding note.
 - **Verification:** `npx vitest run tests/webauthn-helpers.unit.test.ts` PASS (6/6); `npx tsc --noEmit` PASS (0 errors); targeted ESLint across all 6 files PASS (0 errors, 0 warnings); `npm run build` PASS (`2.07s`). Real hardware fingerprint tap verification awaits user testing on device.
 - **Deployment status:** Kept local (not pushed/deployed yet).
+
+### Floating Neo Orb Red Blink Alert & Messenger Active Rail Scroll Fix (2026-12-21)
+- **Root causes:**
+  1. Global `.dash-midnight button:not([data-no-water]) { overflow: hidden }` (`src/styles.css:3840`) clipped the red unread notification badge and satellite labels inside the circular floating Neo orb button.
+  2. The horizontal Active Status avatar rail in `src/components/chat/neo-campus-messenger.tsx` hid its scrollbar (`display: none`) with no mouse-wheel horizontal scroll, no drag-to-scroll, and no left/right arrow buttons, making it impossible to pan across active classmates with a desktop mouse (and truncated at 14 peers). Also duplicate `"Sem"` appeared when `peer.semester` already included `"Semester"`.
+- **Fixes:**
+  - `src/components/ai/floating-ai.tsx`: added `data-no-water="true"` and `overflow: "visible"` on all 3 orb buttons, upgraded `UnreadBadge` (unclipped `#DC2626` pill with pulse animation), added full-orb red blinking halo/tint (`neo-orb-alert-blink`, `prefers-reduced-motion` safe) whenever `totalUnread > 0`, and highlighted the specific satellite (`Neo AI` or `Neo Connect`) that has unread messages when expanded. Wired `onRequestOpen` to jump directly into Messenger from toast alerts.
+  - `src/components/chat/neo-campus-messenger.tsx`: added smooth **left/right chevron arrow buttons**, **mouse wheel vertical-to-horizontal scrolling**, **click-and-drag scrolling** (6px threshold so avatar taps still open chats), subtle thin hover scrollbar, and removed the 14-peer cap. Fixed stale `peersRef` in Realtime listener, added an **`Open Chat`** action button on incoming message toasts, upgraded unread chat rows with a red-tinted surface + numeric unread pill, and deduplicated `"Semester Sem"`.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); ESLint PASS (0 errors, 2 non-blocking warnings); `npm run build` PASS (`2.17s`).
+- **Deployment status:** Kept local (previous commit `42f9921` is live on Cloudflare Version `161492fe-8821-416c-a696-360925b8f30c`).
+
+### Notification Bell Red Blink Halo & Glassmorphic UI Polish (2026-12-21)
+- Updated `src/components/notifications/notification-bell.tsx`:
+  - Added `data-no-water="true"` and `overflow: "visible"` so the global button water-ripple rule never clips the badge.
+  - Applied the matching crimson blinking halo (`notifBellRedBlink`), gentle periodic bell ring (`notifBellRing`), and pulsing badge (`notifBadgePulse`, `prefers-reduced-motion` safe) whenever `unreadCount > 0 && !open`.
+  - Repositioned the gradient red badge cleanly outside the top-right corner (`-6px, -6px`) so it no longer overlaps the bell icon.
+  - Polished the popover with frosted glass (`backdrop-filter: blur(18px)`), rounded `20px` frame, bell header badge, and crimson `X new` pill.
+- **Verification:** `npx tsc --noEmit` PASS (0 errors); ESLint PASS (0 errors, 0 warnings); `npm run build` PASS (`2.22s`). Kept local.

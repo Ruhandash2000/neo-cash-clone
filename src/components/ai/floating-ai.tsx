@@ -116,26 +116,31 @@ function UnreadBadge({ count }: { count: number }) {
   if (count <= 0) return null;
   return (
     <span
+      className="neo-unread-badge"
+      aria-label={`${count} unread notifications`}
       style={{
         position: "absolute",
-        top: "-4px",
-        right: "-4px",
-        background: "#EF4444",
+        top: "-6px",
+        right: "-6px",
+        background: "#DC2626",
         color: "#FFFFFF",
-        fontSize: "0.62rem",
+        fontSize: "0.66rem",
         fontWeight: 800,
-        minWidth: "19px",
-        height: "19px",
+        minWidth: "22px",
+        height: "22px",
         borderRadius: "999px",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "0 4px",
-        border: "2px solid #FFFFFF",
-        boxShadow: "0 2px 6px rgba(239, 68, 68, 0.45)",
+        padding: "0 5px",
+        border: "2.5px solid #FFFFFF",
+        boxShadow: "0 3px 10px rgba(220, 38, 38, 0.55)",
+        zIndex: 5,
+        pointerEvents: "none",
+        lineHeight: 1,
       }}
     >
-      {count > 9 ? "9+" : count}
+      {count > 99 ? "99+" : count > 9 ? "9+" : count}
     </span>
   );
 }
@@ -474,7 +479,9 @@ export function FloatingAI() {
         {/* Satellite 1 (Top, ~-30° liquid droplet): Neo AI Financial Assistant */}
         <button
           type="button"
-          aria-label="Open Neo AI Assistant"
+          data-no-water="true"
+          className={aiUnread > 0 && orbExpanded ? "neo-orb-alert-blink" : undefined}
+          aria-label={aiUnread > 0 ? `Open Neo AI Assistant (${aiUnread} unread)` : "Open Neo AI Assistant"}
           title="Neo AI Assistant"
           onClick={() => {
             setOrbExpanded(false);
@@ -487,8 +494,12 @@ export function FloatingAI() {
             width: "50px",
             height: "50px",
             borderRadius: "50%",
-            background: "var(--ms-surface, #FFFFFF)",
-            border: "2px solid var(--theme-color-900)",
+            overflow: "visible",
+            background:
+              aiUnread > 0 && orbExpanded
+                ? "rgba(254, 226, 226, 0.96)"
+                : "var(--ms-surface, #FFFFFF)",
+            border: `2px solid ${aiUnread > 0 && orbExpanded ? "#DC2626" : "var(--theme-color-900)"}`,
             boxShadow: "0 8px 22px rgba(0, 0, 0, 0.2)",
             display: "grid",
             placeItems: "center",
@@ -505,18 +516,26 @@ export function FloatingAI() {
           <img
             src={chatBoxIcon}
             alt="Neo AI"
-            style={{ width: "30px", height: "30px", objectFit: "contain" }}
+            style={{ width: "30px", height: "30px", objectFit: "contain", pointerEvents: "none" }}
           />
           <UnreadBadge count={aiUnread} />
           {orbExpanded && (
-            <span className="neo-orb-label">Neo AI</span>
+            <span className={`neo-orb-label ${aiUnread > 0 ? "neo-orb-label-alert" : ""}`}>
+              Neo AI{aiUnread > 0 ? ` · ${aiUnread}` : ""}
+            </span>
           )}
         </button>
 
         {/* Satellite 2 (Angled Side, ~+30° liquid droplet): Neo Connect Messenger */}
         <button
           type="button"
-          aria-label="Open Neo Connect Campus Messenger"
+          data-no-water="true"
+          className={messengerUnread > 0 && orbExpanded ? "neo-orb-alert-blink" : undefined}
+          aria-label={
+            messengerUnread > 0
+              ? `Open Neo Connect Campus Messenger (${messengerUnread} unread)`
+              : "Open Neo Connect Campus Messenger"
+          }
           title="Neo Connect (Classmates)"
           onClick={() => {
             setOrbExpanded(false);
@@ -529,8 +548,12 @@ export function FloatingAI() {
             width: "50px",
             height: "50px",
             borderRadius: "50%",
-            background: "var(--ms-surface, #FFFFFF)",
-            border: "2px solid #9F1239",
+            overflow: "visible",
+            background:
+              messengerUnread > 0 && orbExpanded
+                ? "rgba(254, 226, 226, 0.96)"
+                : "var(--ms-surface, #FFFFFF)",
+            border: `2px solid ${messengerUnread > 0 && orbExpanded ? "#DC2626" : "#9F1239"}`,
             boxShadow: "0 8px 22px rgba(159, 18, 57, 0.26)",
             display: "grid",
             placeItems: "center",
@@ -547,28 +570,50 @@ export function FloatingAI() {
           <img
             src={maroonLogo}
             alt="Neo Connect"
-            style={{ width: "34px", height: "34px", objectFit: "contain" }}
+            style={{ width: "34px", height: "34px", objectFit: "contain", pointerEvents: "none" }}
           />
           <UnreadBadge count={messengerUnread} />
           {orbExpanded && (
-            <span className="neo-orb-label neo-orb-label-red">Neo Connect</span>
+            <span
+              className={`neo-orb-label neo-orb-label-red ${messengerUnread > 0 ? "neo-orb-label-alert" : ""}`}
+            >
+              Neo Connect{messengerUnread > 0 ? ` · ${messengerUnread} new` : ""}
+            </span>
           )}
         </button>
 
-        {/* Main Hub Orb: Neo Logo ↔ Morphs to X */}
+        {/* Main Hub Orb: Neo Logo ↔ Morphs to X (blinks full red when unread > 0) */}
         <button
           type="button"
-          aria-label={orbExpanded ? "Close quick chat menu" : "Open Neo AI & Campus Chat"}
+          data-no-water="true"
+          className={!orbExpanded && totalUnread > 0 ? "neo-orb-alert-blink" : undefined}
+          aria-label={
+            orbExpanded
+              ? "Close quick chat menu"
+              : totalUnread > 0
+                ? `Open Neo AI & Campus Chat (${totalUnread} unread)`
+                : "Open Neo AI & Campus Chat"
+          }
           aria-expanded={orbExpanded}
           onClick={() => setOrbExpanded((prev) => !prev)}
           style={{
             position: "relative",
-            width: "56px",
-            height: "56px",
+            width: "58px",
+            height: "58px",
             borderRadius: "50%",
-            background: orbExpanded ? "#1E1612" : "var(--ms-surface, #FFFFFF)",
-            border: `2px solid ${orbExpanded ? "#C49A6C" : "var(--theme-color-900)"}`,
-            boxShadow: "0 8px 24px rgba(0, 0, 0, 0.2)",
+            overflow: "visible",
+            background: orbExpanded
+              ? "#1E1612"
+              : totalUnread > 0
+                ? "rgba(254, 226, 226, 0.98)"
+                : "var(--ms-surface, #FFFFFF)",
+            border: `2.5px solid ${
+              orbExpanded ? "#C49A6C" : totalUnread > 0 ? "#DC2626" : "var(--theme-color-900)"
+            }`,
+            boxShadow:
+              totalUnread > 0 && !orbExpanded
+                ? "0 0 0 0 rgba(220, 38, 38, 0.7), 0 8px 26px rgba(220, 38, 38, 0.45)"
+                : "0 8px 24px rgba(0, 0, 0, 0.2)",
             display: "grid",
             placeItems: "center",
             cursor: "pointer",
@@ -583,7 +628,7 @@ export function FloatingAI() {
             <img
               src={purpleLogo}
               alt="Neo"
-              style={{ width: "34px", height: "34px", objectFit: "contain" }}
+              style={{ width: "36px", height: "36px", objectFit: "contain", pointerEvents: "none" }}
             />
           )}
           {!orbExpanded && <UnreadBadge count={totalUnread} />}
@@ -595,6 +640,10 @@ export function FloatingAI() {
         isOpen={isMessengerOpen}
         onClose={() => setActivePanel("none")}
         onUnreadChange={setMessengerUnread}
+        onRequestOpen={() => {
+          setOrbExpanded(false);
+          setActivePanel("messenger");
+        }}
       />
 
       {/* ── NEO AI ASSISTANT CHAT PANEL ──────────────────────────────── */}
@@ -1064,6 +1113,35 @@ export function FloatingAI() {
         }
         .neo-orb-label-red {
           background: #9F1239;
+        }
+        .neo-orb-label-alert {
+          background: #DC2626 !important;
+          box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 4px 14px rgba(220, 38, 38, 0.6) !important;
+        }
+        .neo-orb-alert-blink {
+          animation: neo-orb-red-blink 1.25s ease-in-out infinite !important;
+        }
+        .neo-unread-badge {
+          animation: neo-badge-pulse 1.25s ease-in-out infinite;
+        }
+        @keyframes neo-orb-red-blink {
+          0%, 100% {
+            box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.75), 0 8px 24px rgba(220, 38, 38, 0.45);
+            background-color: #FEE2E2;
+            border-color: #DC2626;
+          }
+          50% {
+            box-shadow: 0 0 0 11px rgba(220, 38, 38, 0), 0 8px 28px rgba(220, 38, 38, 0.75);
+            background-color: #FECACA;
+            border-color: #EF4444;
+          }
+        }
+        @keyframes neo-badge-pulse {
+          0%, 100% { transform: scale(1); }
+          50% { transform: scale(1.12); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .neo-orb-alert-blink, .neo-unread-badge { animation: none !important; }
         }
         @keyframes neo-ai-bounce {
           0%, 100% { transform: translateY(0); opacity: 0.45; }

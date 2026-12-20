@@ -12,6 +12,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   X,
   Search,
   Send,
@@ -51,6 +53,7 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   onUnreadChange: (count: number) => void;
+  onRequestOpen?: () => void;
 }
 
 const ACCENT = "#B91C1C"; // Crisp Red/Maroon matching neo-maroon-logo.png
@@ -144,7 +147,7 @@ function PeerAvatar({
   );
 }
 
-export function NeoCampusMessenger({ isOpen, onClose, onUnreadChange }: Props) {
+export function NeoCampusMessenger({ isOpen, onClose, onUnreadChange, onRequestOpen }: Props) {
   const [store] = useNeoStore();
   const myUserId = store.currentSessionUser?.id ?? "";
   const isDemoUser = store.currentSessionUser?.isDemoUser;
@@ -175,7 +178,12 @@ export function NeoCampusMessenger({ isOpen, onClose, onUnreadChange }: Props) {
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const railDragRef = useRef({ active: false, startX: 0, startScrollLeft: 0, moved: false });
+  const [railCanScrollLeft, setRailCanScrollLeft] = useState(false);
+  const [railCanScrollRight, setRailCanScrollRight] = useState(false);
   const activePeerRef = useRef<CampusPeer | null>(null);
+  const peersRef = useRef<CampusPeer[]>([]);
   const isOpenRef = useRef(isOpen);
 
   useEffect(() => {
@@ -183,8 +191,25 @@ export function NeoCampusMessenger({ isOpen, onClose, onUnreadChange }: Props) {
   }, [activePeer]);
 
   useEffect(() => {
+    peersRef.current = peers;
+  }, [peers]);
+
+  useEffect(() => {
     isOpenRef.current = isOpen;
   }, [isOpen]);
+
+  const updateRailScrollState = useCallback(() => {
+    const el = railRef.current;
+    if (!el) return;
+    setRailCanScrollLeft(el.scrollLeft > 4);
+    setRailCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  const scrollRailBy = (delta: number) => {
+    const el = railRef.current;
+    if (!el) return;
+    el.scrollBy({ left: delta, behavior: "smooth" });
+  };
 
   const loadPeers = useCallback(async () => {
     if (!myUserId || isDemoUser) return;
@@ -292,10 +317,21 @@ export function NeoCampusMessenger({ isOpen, onClose, onUnreadChange }: Props) {
             }
             void markCampusThreadRead({ data: { peerId: incoming.senderId } });
           } else {
-            const senderPeer = peers.find((p) => p.id === incoming.senderId);
+            const senderPeer = peersRef.current.find((p) => p.id === incoming.senderId);
             const previewText = incoming.body.trim() || (row.attachment_path ? "Sent a photo" : "New message");
             toast.info(`${senderPeer?.fullName || "Classmate"}: ${previewText.slice(0, 60)}`, {
-              duration: 3800,
+              duration: 5000,
+              action: onRequestOpen
+                ? {
+                    label: "Open Chat",
+                    onClick: () => {
+                      onRequestOpen();
+                      if (senderPeer) {
+                        void openThread(senderPeer);
+                      }
+                    },
+                  }
+                : undefined,
             });
           }
           void loadPeers();
@@ -438,9 +474,18 @@ export function NeoCampusMessenger({ isOpen, onClose, onUnreadChange }: Props) {
 
   // Horizontal rail always stays populated like Messenger (online first, then peers)
   const railPeers = useMemo(
-    () => [...onlinePeers, ...offlinePeers].slice(0, 14),
+    () => [...onlinePeers, ...offlinePeers],
     [onlinePeers, offlinePeers],
   );
+
+  useEffect(() => {
+    const el = railRef.current;
+    if (!el) return;
+    updateRailScrollState();
+    const ro = new ResizeObserver(updateRailScrollState);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [railPeers.length, isOpen, bottomTab, activePeer, updateRailScrollState]);
 
   const totalUnread = useMemo(
     () => peers.reduce((sum, p) => sum + p.unreadCount, 0),
@@ -636,51 +681,157 @@ export function NeoCampusMessenger({ isOpen, onClose, onUnreadChange }: Props) {
 
           {bottomTab === "chats" ? (
             <div className="neo-msg-vscroll" style={{ flex: 1, overflowY: "auto" }}>
-              {/* Always-Visible Horizontal Active Status Avatar Rail */}
+              {/* Always-Visible Horizontal Active Status Avatar Rail (wheel, drag & arrows) */}
               {railPeers.length > 0 && (
-                <div
-                  className="neo-msg-hscroll"
-                  style={{
-                    display: "flex",
-                    gap: "14px",
-                    overflowX: "auto",
-                    padding: "4px 14px 12px",
-                  }}
-                >
-                  {railPeers.map((p) => (
+                <div style={{ position: "relative", padding: "2px 0 8px" }}>
+                  {railCanScrollLeft && (
                     <button
-                      key={p.id}
                       type="button"
-                      onClick={() => void openThread(p)}
+                      data-no-water="true"
+                      aria-label="Scroll active list left"
+                      onClick={() => scrollRailBy(-180)}
                       style={{
-                        background: "none",
-                        border: "none",
-                        padding: 0,
+                        position: "absolute",
+                        left: "6px",
+                        top: "20px",
+                        zIndex: 4,
+                        width: "28px",
+                        height: "28px",
+                        borderRadius: "50%",
+                        border: "1px solid rgba(0, 0, 0, 0.1)",
+                        background: "rgba(255, 255, 255, 0.94)",
+                        boxShadow: "0 2px 8px rgba(0, 0, 0, 0.16)",
+                        display: "grid",
+                        placeItems: "center",
                         cursor: "pointer",
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "center",
-                        gap: "5px",
-                        width: "54px",
-                        flexShrink: 0,
+                        color: "#1F2937",
                       }}
                     >
-                      <PeerAvatar peer={p} size={50} online={onlineIds.has(p.id)} />
-                      <span
+                      <ChevronLeft size={16} />
+                    </button>
+                  )}
+                  <div
+                    ref={railRef}
+                    className="neo-msg-hscroll"
+                    onScroll={updateRailScrollState}
+                    onWheel={(e) => {
+                      const el = railRef.current;
+                      if (!el || el.scrollWidth <= el.clientWidth) return;
+                      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                        el.scrollLeft += e.deltaY;
+                        e.preventDefault();
+                      }
+                    }}
+                    onPointerDown={(e) => {
+                      const el = railRef.current;
+                      if (!el) return;
+                      railDragRef.current = {
+                        active: true,
+                        startX: e.clientX,
+                        startScrollLeft: el.scrollLeft,
+                        moved: false,
+                      };
+                    }}
+                    onPointerMove={(e) => {
+                      const el = railRef.current;
+                      const drag = railDragRef.current;
+                      if (!el || !drag.active) return;
+                      const dx = e.clientX - drag.startX;
+                      if (Math.abs(dx) > 6) drag.moved = true;
+                      if (drag.moved) {
+                        el.scrollLeft = drag.startScrollLeft - dx;
+                      }
+                    }}
+                    onPointerUp={() => {
+                      railDragRef.current.active = false;
+                    }}
+                    onPointerLeave={() => {
+                      railDragRef.current.active = false;
+                    }}
+                    onPointerCancel={() => {
+                      railDragRef.current.active = false;
+                    }}
+                    style={{
+                      display: "flex",
+                      gap: "14px",
+                      overflowX: "auto",
+                      overflowY: "hidden",
+                      WebkitOverflowScrolling: "touch",
+                      padding: "4px 16px 8px",
+                      cursor: "grab",
+                      userSelect: "none",
+                      scrollBehavior: "auto",
+                    }}
+                  >
+                    {railPeers.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        data-no-water="true"
+                        onClick={() => {
+                          if (railDragRef.current.moved) {
+                            railDragRef.current.moved = false;
+                            return;
+                          }
+                          void openThread(p);
+                        }}
                         style={{
-                          fontSize: "0.7rem",
-                          color: "var(--ms-text-main, #050505)",
-                          maxWidth: "56px",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                          fontWeight: 500,
+                          background: "none",
+                          border: "none",
+                          padding: 0,
+                          cursor: "pointer",
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "center",
+                          gap: "5px",
+                          width: "56px",
+                          flexShrink: 0,
+                          overflow: "visible",
                         }}
                       >
-                        {p.fullName.split(" ")[0]}
-                      </span>
+                        <PeerAvatar peer={p} size={50} online={onlineIds.has(p.id)} />
+                        <span
+                          style={{
+                            fontSize: "0.7rem",
+                            color: "var(--ms-text-main, #050505)",
+                            maxWidth: "56px",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                            fontWeight: p.unreadCount > 0 ? 800 : 500,
+                          }}
+                        >
+                          {p.fullName.split(" ")[0]}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  {railCanScrollRight && (
+                    <button
+                      type="button"
+                      data-no-water="true"
+                      aria-label="Scroll active list right"
+                      onClick={() => scrollRailBy(180)}
+                      style={{
+                        position: "absolute",
+                        right: "6px",
+                        top: "20px",
+                        zIndex: 4,
+                        width: "28px",
+                        height: "28px",
+                        borderRadius: "50%",
+                        border: "1px solid rgba(0, 0, 0, 0.1)",
+                        background: "rgba(255, 255, 255, 0.94)",
+                        boxShadow: "0 2px 8px rgba(0, 0, 0, 0.16)",
+                        display: "grid",
+                        placeItems: "center",
+                        cursor: "pointer",
+                        color: "#1F2937",
+                      }}
+                    >
+                      <ChevronRight size={16} />
                     </button>
-                  ))}
+                  )}
                 </div>
               )}
 
@@ -706,9 +857,10 @@ export function NeoCampusMessenger({ isOpen, onClose, onUnreadChange }: Props) {
                     const isOnline = onlineIds.has(peer.id);
                     const hasUnread = peer.unreadCount > 0;
                     return (
-                      <button
+                        <button
                         key={peer.id}
                         type="button"
+                        data-no-water="true"
                         className="neo-msg-row"
                         onClick={() => void openThread(peer)}
                         style={{
@@ -718,10 +870,11 @@ export function NeoCampusMessenger({ isOpen, onClose, onUnreadChange }: Props) {
                           gap: "12px",
                           padding: "8px 10px",
                           borderRadius: "12px",
-                          border: "none",
-                          background: "transparent",
+                          border: hasUnread ? "1px solid rgba(220, 38, 38, 0.25)" : "none",
+                          background: hasUnread ? "rgba(254, 226, 226, 0.45)" : "transparent",
                           cursor: "pointer",
                           textAlign: "left",
+                          overflow: "visible",
                         }}
                       >
                         <PeerAvatar peer={peer} size={50} online={isOnline} />
@@ -746,7 +899,7 @@ export function NeoCampusMessenger({ isOpen, onClose, onUnreadChange }: Props) {
                               marginTop: "2px",
                               fontSize: "0.78rem",
                               color: hasUnread
-                                ? "var(--ms-text-main, #050505)"
+                                ? "#991B1B"
                                 : "var(--ms-text-muted, #65676B)",
                               fontWeight: hasUnread ? 700 : 400,
                             }}
@@ -759,7 +912,14 @@ export function NeoCampusMessenger({ isOpen, onClose, onUnreadChange }: Props) {
                               }}
                             >
                               {peer.lastMessage ||
-                                [peer.department, peer.semester ? `${peer.semester} Sem` : null]
+                                [
+                                  peer.department,
+                                  peer.semester
+                                    ? /sem/i.test(peer.semester)
+                                      ? peer.semester
+                                      : `${peer.semester} Sem`
+                                    : null,
+                                ]
                                   .filter(Boolean)
                                   .join(" · ") ||
                                 "Start a conversation"}
@@ -774,13 +934,22 @@ export function NeoCampusMessenger({ isOpen, onClose, onUnreadChange }: Props) {
                         {hasUnread && (
                           <span
                             style={{
-                              width: "10px",
-                              height: "10px",
-                              borderRadius: "50%",
-                              background: ACCENT,
+                              minWidth: "20px",
+                              height: "20px",
+                              padding: "0 6px",
+                              borderRadius: "999px",
+                              background: "#DC2626",
+                              color: "#FFFFFF",
+                              fontSize: "0.68rem",
+                              fontWeight: 800,
+                              display: "grid",
+                              placeItems: "center",
                               flexShrink: 0,
+                              boxShadow: "0 2px 6px rgba(220, 38, 38, 0.45)",
                             }}
-                          />
+                          >
+                            {peer.unreadCount > 9 ? "9+" : peer.unreadCount}
+                          </span>
                         )}
                       </button>
                     );
@@ -1303,8 +1472,12 @@ export function NeoCampusMessenger({ isOpen, onClose, onUnreadChange }: Props) {
       )}
 
       <style>{`
-        .neo-msg-hscroll { scrollbar-width: none; -ms-overflow-style: none; }
-        .neo-msg-hscroll::-webkit-scrollbar { display: none; }
+        .neo-msg-hscroll { scrollbar-width: thin; scrollbar-color: rgba(120, 120, 120, 0.25) transparent; }
+        .neo-msg-hscroll:active { cursor: grabbing !important; }
+        .neo-msg-hscroll::-webkit-scrollbar { height: 4px; }
+        .neo-msg-hscroll::-webkit-scrollbar-track { background: transparent; }
+        .neo-msg-hscroll::-webkit-scrollbar-thumb { background: rgba(120, 120, 120, 0.25); border-radius: 999px; }
+        .neo-msg-hscroll:hover::-webkit-scrollbar-thumb { background: rgba(120, 120, 120, 0.45); }
         .neo-msg-vscroll { scrollbar-width: thin; scrollbar-color: rgba(120, 120, 120, 0.25) transparent; }
         .neo-msg-vscroll::-webkit-scrollbar { width: 4px; }
         .neo-msg-vscroll::-webkit-scrollbar-track { background: transparent; }
