@@ -37,6 +37,53 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   });
 }
 
+async function injectPublicSupabaseRuntimeConfig(
+  response: Response,
+  env: unknown,
+): Promise<Response> {
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("text/html")) return response;
+
+  const envRec = (env && typeof env === "object" ? env : {}) as Record<string, unknown>;
+  const readPublic = (key: string): string | undefined => {
+    const fromEnv = envRec[key];
+    if (typeof fromEnv === "string" && fromEnv.trim()) return fromEnv.trim();
+    if (typeof process !== "undefined" && typeof process.env[key] === "string" && process.env[key]?.trim()) {
+      return process.env[key]!.trim();
+    }
+    return undefined;
+  };
+
+  const supabaseUrl = readPublic("SUPABASE_URL") || readPublic("VITE_SUPABASE_URL");
+  const supabasePublishableKey =
+    readPublic("SUPABASE_PUBLISHABLE_KEY") || readPublic("VITE_SUPABASE_PUBLISHABLE_KEY");
+
+  if (!supabaseUrl || !supabasePublishableKey) return response;
+
+  const html = await response.text();
+  if (!html.includes("</head>")) {
+    return new Response(html, { status: response.status, statusText: response.statusText, headers: response.headers });
+  }
+
+  const safePayload = JSON.stringify({
+    SUPABASE_URL: supabaseUrl,
+    SUPABASE_PUBLISHABLE_KEY: supabasePublishableKey,
+  }).replace(/</g, "\\u003c");
+
+  const injected = html.replace(
+    "</head>",
+    `<script>window.__NEO_PUBLIC_ENV__=${safePayload};</script></head>`,
+  );
+
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  return new Response(injected, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 function isH3SwallowedErrorBody(body: string): boolean {
   try {
     const payload = JSON.parse(body) as { unhandled?: unknown; message?: unknown };
@@ -159,7 +206,8 @@ export default {
 
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      const normalized = await normalizeCatastrophicSsrResponse(response);
+      return await injectPublicSupabaseRuntimeConfig(normalized, env);
     } catch (error) {
       console.error(error);
       return new Response(renderErrorPage(), {

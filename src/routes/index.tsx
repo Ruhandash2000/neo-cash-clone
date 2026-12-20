@@ -43,13 +43,22 @@ export const Route = createFileRoute("/")({
         content:
           "Neo Cash AI transforms institutional finance with AI, biometric security, and automated digital transactions.",
       },
-      { property: "og:title", content: "Neo Cashless — Intelligent Financial Ecosystem" },
+      { property: "og:title", content: "Neo Cash AI — Intelligent Financial Ecosystem" },
       {
         property: "og:description",
         content: "Fast, secure, transparent, and paperless institutional finance.",
       },
       { property: "og:type", content: "website" },
+      {
+        property: "og:image",
+        content: "https://neo-cash-clone.sp2khb.workers.dev/neo-og-logo.png?v=2",
+      },
+      { property: "og:image:type", content: "image/png" },
       { name: "twitter:card", content: "summary_large_image" },
+      {
+        name: "twitter:image",
+        content: "https://neo-cash-clone.sp2khb.workers.dev/neo-og-logo.png?v=2",
+      },
     ],
   }),
   component: NeoCashless,

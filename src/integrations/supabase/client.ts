@@ -39,13 +39,24 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
  * Initializes and configures the Supabase client instance with graceful SSR fallbacks.
  */
 function createSupabaseClient() {
+  const runtimeEnv =
+    typeof window !== "undefined"
+      ? (
+          window as unknown as {
+            __NEO_PUBLIC_ENV__?: { SUPABASE_URL?: string; SUPABASE_PUBLISHABLE_KEY?: string };
+          }
+        ).__NEO_PUBLIC_ENV__
+      : undefined;
+
   const SUPABASE_URL =
     import.meta.env.VITE_SUPABASE_URL ||
+    runtimeEnv?.SUPABASE_URL ||
     (typeof process !== "undefined" ? process.env["SUPABASE_URL"] : undefined) ||
     "https://placeholder.supabase.co";
 
   const SUPABASE_PUBLISHABLE_KEY =
     import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    runtimeEnv?.SUPABASE_PUBLISHABLE_KEY ||
     (typeof process !== "undefined" ? process.env["SUPABASE_PUBLISHABLE_KEY"] : undefined) ||
     "placeholder-publishable-key";
 

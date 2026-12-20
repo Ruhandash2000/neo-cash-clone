@@ -1737,3 +1737,8 @@ Finish Prompt 3 remediation and verification before Prompt 4. Update CODEX_HANDO
 - Polished `src/components/dashboard/master-control-panel.tsx`: restored real theme-tinted Neo Cash logo, removed `.dash-midnight` dark-mode CSS bleed (replacing with `.neo-master-console` light Liquid Water-Glass styling), balanced 3×2 KPI grid, fixed sidebar footer contrast, and added reusable `SearchableInstitutionSelect` across All Accounts, Master Ledger, Fee Control, Edit Account modal, and Global Broadcast.
 - **Verification:** `npx tsc --noEmit` PASS; targeted ESLint PASS (0 errors, 0 warnings); `npm run build` PASS (`2.60s`). No deploy or `git push`.
 
+### Cloudflare Workers `placeholder.supabase.co` Root-Cause Fix & OG Logo Update (2026-12-20)
+- **Root cause:** Cloudflare Workers Git auto-build ran without `.env` / `VITE_SUPABASE_*` build vars and overwrote local `wrangler deploy`, baking `placeholder.supabase.co` into the client bundle and breaking Google & password login.
+- **Fix:** `src/server.ts` injects only public `SUPABASE_URL` & `SUPABASE_PUBLISHABLE_KEY` from Worker runtime env into `window.__NEO_PUBLIC_ENV__` on HTML responses, and `src/integrations/supabase/client.ts` reads it as runtime fallback (zero keys committed to Git). Also replaced `public/neo-og-logo.png` (`97.7 KB`) & `public/favicon.png` with the purple Neo logo.
+- **Verification:** `npx tsc --noEmit` PASS; targeted ESLint PASS (0 errors, 0 warnings); `npm run build` PASS (`2.20s`). Kept local pending user deploy confirmation.
+

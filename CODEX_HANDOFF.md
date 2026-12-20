@@ -1,3 +1,25 @@
+## Latest checkpoint — 2026-12-20 (Root-Cause Fix for Cloudflare `placeholder.supabase.co` Auth Failure — local only)
+- **Root Cause:** Cloudflare Workers Git auto-build triggered on `git push` and overwrote our local `wrangler deploy` 52s later (`34e3632a...`). Because `.env` / `VITE_SUPABASE_URL` are not in Git, Vite baked `https://placeholder.supabase.co` into the browser bundle, breaking both Google OAuth and email/password login on `neo-cash-clone.sp2khb.workers.dev`.
+- **Permanent Fix (zero secrets in Git):**
+  - `src/server.ts`: added `injectPublicSupabaseRuntimeConfig()` to inject ONLY the two public values (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, already configured on Cloudflare Worker runtime) into `window.__NEO_PUBLIC_ENV__` before `</head>` on `text/html` SSR responses.
+  - `src/integrations/supabase/client.ts`: reads `window.__NEO_PUBLIC_ENV__` as a runtime fallback when `import.meta.env.VITE_SUPABASE_*` is absent at build time.
+- **Checks:** `npx tsc --noEmit` PASS (0 errors); targeted ESLint (`server.ts`, `client.ts`) PASS (0 errors, 0 warnings); `npm run build` PASS (SSR `2.20s`).
+- **Not pushed/deployed yet:** Awaiting explicit user confirmation to push & deploy both this fix and the new purple Neo OG logo.
+
+## Latest checkpoint — 2026-12-20 (WhatsApp / Open Graph Link Preview Logo & Favicon Update — local only)
+- **Completed locally:**
+  - Replaced `public/neo-og-logo.png` (`600×600`, `97.7 KB` — well under WhatsApp's `300 KB` OG thumbnail limit) and `public/favicon.png` (`256×256`, `23.9 KB`) with the user's purple **Neo** logo.
+  - Updated `og:image`, `og:image:type`, `twitter:image`, `favicon`, `apple-touch-icon` in `src/routes/__root.tsx` & `src/routes/index.tsx` (with `?v=2` cache-buster) and updated `public/manifest.json` icons to `/neo-og-logo.png`.
+- **Checks:** `npx tsc --noEmit` PASS (0 errors); targeted ESLint (`__root.tsx`, `index.tsx`) PASS (0 errors, 0 warnings).
+- **Not deployed yet:** Kept local per user's standing rule; deploy to Cloudflare Workers when the user asks so live WhatsApp link previews reflect the new logo.
+
+## Latest checkpoint — 2026-12-20 (Git Push & Cloudflare Workers Production Deploy)
+- **Completed:**
+  - Verified staged diff had zero secrets or `.local.*` credential files.
+  - Committed and pushed clean source/migrations/tests (`81 files`, commit `e599914`) to `origin main`.
+  - Built and deployed to Cloudflare Workers: `https://neo-cash-clone.sp2khb.workers.dev` (Version ID `d0688529-73e6-4820-b884-aaff08502d43`, Startup Time `23 ms`).
+- **Standing rule:** Do NOT `git push` or deploy to Cloudflare Workers on future edits unless the user explicitly asks again.
+
 ## Latest checkpoint — 2026-12-20 (Master Console UI Polish, Real Neo Logo, Wallet Liquidity Fix & Searchable University Pickers — local)
 - **Completed locally:**
   - Fixed `getMasterOverview` & `masterAdjustWallet` in `src/lib/master-control.functions.ts`: removed non-existent `pending_balance` column from `wallets` select/upsert so **Ecosystem Wallet Liquidity** and per-institution wallet totals now sync accurately (fixes `৳0` mismatch).
