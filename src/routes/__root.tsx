@@ -11,6 +11,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { PWAManager } from "@/components/pwa/pwa-manager";
 import { ThemeProvider } from "@/lib/theme-provider";
+import { getPublicSupabaseConfig } from "@/lib/public-config.functions";
 
 /**
  * Fallback component rendered when a route is not found (404).
@@ -85,6 +86,13 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  loader: async () => {
+    try {
+      return await getPublicSupabaseConfig();
+    } catch {
+      return { SUPABASE_URL: "", SUPABASE_PUBLISHABLE_KEY: "" };
+    }
+  },
   head: () => ({
     meta: [
       { charSet: "utf-8" },
@@ -132,10 +140,22 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 });
 
 function RootShell({ children }: { children: ReactNode }) {
+  const publicEnv = Route.useLoaderData();
+  const hasPublicEnv = Boolean(publicEnv?.SUPABASE_URL && publicEnv?.SUPABASE_PUBLISHABLE_KEY);
+  const inlineEnvScript = hasPublicEnv
+    ? `window.__NEO_PUBLIC_ENV__=${JSON.stringify({
+        SUPABASE_URL: publicEnv.SUPABASE_URL,
+        SUPABASE_PUBLISHABLE_KEY: publicEnv.SUPABASE_PUBLISHABLE_KEY,
+      }).replace(/</g, "\\u003c")};`
+    : "";
+
   return (
     <html lang="en">
       <head>
         <HeadContent />
+        {inlineEnvScript ? (
+          <script dangerouslySetInnerHTML={{ __html: inlineEnvScript }} />
+        ) : null}
       </head>
       <body>
         {children}
